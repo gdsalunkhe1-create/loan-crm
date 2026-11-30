@@ -682,9 +682,6 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
   const [enquiries,setEnquiries]         = useState(null)
   const [reportDate,setReportDate]       = useState(null)
   const [showAll,setShowAll]             = useState(false)
-  // Guarantor loans: the customer isn't the borrower, but most credit teams still want the EMI
-  // in the obligation. Counted by default; untick to leave them out of the total.
-  const [includeGuarantor,setIncludeGuarantor] = useState(true)
   const [editIdx,setEditIdx]             = useState(null)
   const [editData,setEditData]           = useState({})
   const [saving,setSaving]               = useState(false)
@@ -1020,7 +1017,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
   const totOut  = active.reduce((s,a)=>s+(parseInt(String(a.outstanding||'0').replace(/[^0-9]/g,''))||0),0)
   const guarActive = active.filter(isGuarantor)
   const guarObl = guarActive.reduce((s,a)=>s+monthlyObligation(a),0)
-  const totObl  = active.reduce((s,a)=>s+((isGuarantor(a)&&!includeGuarantor)?0:monthlyObligation(a)),0)
+  const totObl = active.reduce((s,a)=>s+monthlyObligation(a),0)
   const totLoan = active.reduce((s,a)=>s+(parseInt(String(a.loanAmount||'0').replace(/[^0-9]/g,''))||0),0)
   const highDpd = accounts.some(a=>{ const d=parseInt(a.dpds)||0; return d>90||(a.dpds&&String(a.dpds).includes('90+')) })
   const hasSett    = accounts.some(a=>a.settlement&&a.settlement!=='0')
@@ -1278,13 +1275,6 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
             <div style={S.hdr}>
               <h3 style={S.ttl}>Loan Summary ({shown.length} accounts)</h3>
               <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-                {guarActive.length>0&&(
-                  <label style={{...S.btn(includeGuarantor?'#FFFBEB':'#F9FAFB',includeGuarantor?'#B45309':'#718096'),border:'1px solid #FDE68A'}}
-                    title="Count the EMI of loans where the customer is only the guarantor in the total obligation">
-                    <input type="checkbox" checked={includeGuarantor} onChange={e=>setIncludeGuarantor(e.target.checked)} style={{margin:0}}/>
-                    Count guarantor EMI ({guarActive.length})
-                  </label>
-                )}
                 <button style={S.btn(showAll?'#EFF6FF':'#F9FAFB',showAll?'#1D4ED8':'#718096')} onClick={()=>setShowAll(!showAll)}>{showAll?'Active Only':'Show All'}</button>
                 <button
                   style={{...S.btn('#217346'), display:'flex', alignItems:'center', gap:6}}
@@ -1324,7 +1314,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                     const oblNote = isCard ? '5% of o/s' : isGold ? '1% of o/s' : ''
                     const own = normOwnership(acc.ownership) || 'Individual'
                     const guar = own==='Guarantor'
-                    const oblExcluded = guar && !includeGuarantor
+                    const oblExcluded = false
                     const ownSel = (val, onChange) => (
                       <select value={val} onChange={onChange}
                         style={{...S.inp,padding:'4px 6px',width:'auto',fontSize:12,fontWeight:600,
@@ -1357,7 +1347,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                               ? <div>
                                   <span style={oblExcluded?{textDecoration:'line-through'}:undefined}>{inr(obl)}</span>
                                   {oblNote&&<div style={{fontSize:10,color:'#718096',marginTop:1}}>{oblNote}</div>}
-                                  {guar&&<div style={{fontSize:10,color:'#B45309',marginTop:1,fontWeight:600}}>{oblExcluded?'Guarantor · not in total':'Guarantor · counted'}</div>}
+                                  {guar&&<div style={{fontSize:10,color:'#B45309',marginTop:1,fontWeight:600}}>Guarantor · counted</div>}
                                 </div>
                               : <span style={{color:'#A0AEC0'}}>—</span>
                             }
@@ -1406,7 +1396,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                       <td style={{...S.td,fontWeight:700,color:'#0F6E56'}}>
                         {totObl?'₹'+totObl.toLocaleString('en-IN'):'—'}
                         {guarObl>0&&<div style={{fontSize:10,fontWeight:600,color:'#B45309',marginTop:2}}>
-                          {includeGuarantor?'incl.':'excl.'} guarantor ₹{guarObl.toLocaleString('en-IN')}
+                          incl. guarantor ₹{guarObl.toLocaleString('en-IN')}
                         </div>}
                       </td>
                       <td style={S.td}></td><td style={S.td}></td><td style={S.td}></td>
