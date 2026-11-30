@@ -84,6 +84,18 @@ function hasDpd(acc) {
   return (parseInt(d, 10) || 0) > 0 || /days|\+/.test(d) || (acc.lateMonths || []).length > 0;
 }
 
+// CIBIL Ownership 'Guarantor': the customer only guaranteed someone else's loan. Its EMI still
+// counts as an obligation, but the borrower's DPD / overdue / settlement / write-off on it is not
+// the customer's own repayment record, so banks don't hold it against the applicant.
+export function ownershipOf(acc) {
+  const s = String((acc && acc.ownership) || '').toLowerCase();
+  if (s.includes('guarant')) return 'Guarantor';
+  if (s.includes('joint')) return 'Joint';
+  if (s.includes('author') || s.includes('add-on') || s.includes('supplement')) return 'Authorised User';
+  return 'Individual';
+}
+const isGuarantorAcc = (acc) => ownershipOf(acc) === 'Guarantor';
+
 // An account "has payment history" when the parser produced any DPD reading for it.
 const hasPaymentHistory = (acc) => String(acc.dpds ?? '').trim() !== '' || (acc.lateMonths || []).length > 0;
 
@@ -187,7 +199,7 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
       // Stable id per card: the engine's card plan and per-card lines refer to it.
       // limit / openDate: display only (the parser's loanAmount is the card's credit limit).
       cards.push({
-        id: `C${i}`, issuer: acc.bankName || '', limit: toNum(acc.loanAmount), openDate: acc.openDate || '',
+        id: `C${i}`, issuer: acc.bankName || '', limit: toNum(acc.loanAmount), openDate: acc.openDate || '', ownership: ownershipOf(acc),
         outstanding: toNum(acc.outstanding), paidBeforeLoginWithProof: 0, action: 'keep',
       });
       return;
@@ -195,6 +207,7 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
     loans.push({
       id: `L${i}`,
       lender: acc.bankName || '',
+      ownership: ownershipOf(acc),
       lenderType: null,
       productType: type,
       sourceType: acc.loanType || '',
@@ -215,12 +228,21 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
     });
   });
 
-  const settled = accounts.filter(isSettledOrWO);
+  // Credit checks read only the customer's own accounts; guarantor accounts are listed separately.
+  const own = accounts.filter((a) => !isGuarantorAcc(a));
+  const guarantorIgnored = accounts.filter(isGuarantorAcc)
+    .filter((a) => isSettledOrWO(a) || hasDpd(a) || (isOpen(a) && hasAmount(a.overdue)))
+    .map((a) => ({
+      lender: String(a.bankName || '').trim(),
+      productType: mapProductType(a.loanType) === 'CARD' ? 'CC' : mapProductType(a.loanType),
+      issue: isSettledOrWO(a) ? 'Settled / written-off' : (isOpen(a) && hasAmount(a.overdue)) ? 'Overdue' : 'DPD',
+    }));
+  const settled = own.filter(isSettledOrWO);
   const settleDates = settled.map((a) => parseDate(a.closedDate)).filter(Boolean);
   const latestSettlement = settleDates.length ? new Date(Math.max(...settleDates)) : null;
   let fresh = { exists: false, emisPaid: 0 };
   if (latestSettlement) {
-    accounts
+    own
       .filter((a) => !isSettledOrWO(a) && mapProductType(a.loanType) !== 'CARD')
       .forEach((a) => {
         const opened = parseDate(a.openDate);
@@ -230,7 +252,7 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
       });
   }
 
-  const withHistory = accounts.filter(hasPaymentHistory);
+  const withHistory = own.filter(hasPaymentHistory);
   const yearAgo = monthsAgo(reportDate, 12);
   // Late in the 12 months before the report date: a dated late month in that
   // window, or an amount overdue right now on an open account. A late payment
@@ -243,14 +265,14 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
     const closed = parseDate(a.closedDate);
     return !closed || closed >= yearAgo;
   };
-  const overdueLast12m = accounts.some(lateInLast12m);
+  const overdueLast12m = own.some(lateInLast12m);
   // One entry per account with any DPD (or a current overdue amount). Product
   // types match the obligations table; credit cards are 'CC'.
   // monthsAgo: whole months from the most recent dated late month to today
   // (0 when an amount is overdue right now; null when no late month is dated).
   // count12m: distinct dated late months in the 12 months before today.
   const todayYearAgo = monthsAgo(today, 12);
-  const dpdAccounts = accounts
+  const dpdAccounts = own
     .filter((a) => hasDpd(a) || (isOpen(a) && hasAmount(a.overdue)))
     .map((a) => {
       const type = mapProductType(a.loanType);
@@ -267,11 +289,11 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
       };
     });
   // Non-card accounts ever reported (open or closed) — 0 marks a first-time borrower.
-  const loanAccountsEver = accounts.filter((a) => mapProductType(a.loanType) !== 'CARD').length;
+  const loanAccountsEver = own.filter((a) => mapProductType(a.loanType) !== 'CARD').length;
   // Bureau depth (Yes Bank): sanctioned amounts of non-card loans, open or closed, that
   // ran 6+ months (open date -> closed date, or -> today while open). A closed loan
   // with no closed date can't be timed and is left out.
-  const servedLoanAmount = accounts.reduce((sum, a) => {
+  const servedLoanAmount = own.reduce((sum, a) => {
     if (mapProductType(a.loanType) === 'CARD') return sum;
     const opened = parseDate(a.openDate);
     const end = isOpen(a) ? today : parseDate(a.closedDate);
@@ -288,7 +310,7 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
   const credit = {
     settlementsOrWO: settled.length,
     settledLenders: lenderNames(settled),
-    dpdLenders: lenderNames(accounts.filter(hasDpd)),
+    dpdLenders: lenderNames(own.filter(hasDpd)),
     dpdAccounts,
     loanAccountsEver,
     servedLoanAmount,
@@ -297,9 +319,10 @@ export function cibilToProfile(cibilRow, { today = new Date() } = {}) {
     // hdfc* kept for back-compat: the engine still reads them for HDFC.
     hdfcSettlementOrWO: settled.some((a) => /HDFC/i.test(a.bankName || '')),
     freshLoanAfterSettlement: fresh,
-    hdfcBadHistory: accounts.some((a) => /HDFC/i.test(a.bankName || '') && hasDpd(a)),
+    hdfcBadHistory: own.some((a) => /HDFC/i.test(a.bankName || '') && hasDpd(a)),
     dpdAcrossAllTrades: withHistory.length > 0 && withHistory.every(hasDpd),
     overdueLast12m,
+    guarantorIgnored,
   };
 
   const score = cibilRow ? Number(cibilRow.cibil_score) : NaN;

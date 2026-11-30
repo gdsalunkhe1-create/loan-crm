@@ -48,7 +48,7 @@ test('open loans and cards, EMI progress from open date to today', () => {
   ] }, { today: new Date(2026, 9, 9) });
   expect(p.loans).toHaveLength(1);
   expect(p.loans[0]).toMatchObject({ productType: 'PL', emi: 10370, emisPaid: 18, emisRemaining: 18 });
-  expect(p.cards).toEqual([{ id: 'C1', issuer: 'HDFC BANK', limit: 150000, openDate: '14/02/2024', outstanding: 45000, paidBeforeLoginWithProof: 0, action: 'keep' }]);
+  expect(p.cards).toEqual([{ id: 'C1', issuer: 'HDFC BANK', limit: 150000, openDate: '14/02/2024', outstanding: 45000, ownership: 'Individual', paidBeforeLoginWithProof: 0, action: 'keep' }]);
 });
 
 test('EMIs paid count to today, not the report date (an old report still shows the latest installments)', () => {
@@ -1794,5 +1794,38 @@ describe('Prema case (27 Nov): payslip city, HDFC good profile picker, warning l
     const ohp = evaluateBank(chola, P({ ownHouse: undefined }));
     expect(ohp.warnings.filter((x) => A.warningField(x) === 'ownHouse')).toHaveLength(1);
     expect(A.warningField('Some other warning')).toBeNull();
+  });
+});
+
+describe('Guarantor accounts', () => {
+  const today = new Date(2026, 10, 30);
+  const row = { report_date: '2026-11-28', accounts: [
+    { bankName: 'INTEGROFI', loanType: 'Commercial Vehicle Loan', ownership: 'Guarantor', status: 'Active',
+      outstanding: '114042', emi: '9000', overdue: '143405', dpds: '90', lateMonths: ['Oct 2026 (90d)'] },
+    { bankName: 'RBL', loanType: 'Personal Loan', ownership: 'Guarantor', status: 'Written-off', writtenOff: '50000', closedDate: '01/01/2025' },
+    { bankName: 'HDFC BANK', loanType: 'Personal Loan', ownership: 'Individual', status: 'Active', outstanding: '200000', emi: '8000', dpds: '0' },
+  ] };
+
+  test("guarantor DPD / overdue / write-off don't raise the customer's credit flags", () => {
+    const { credit } = cibilToProfile(row, { today });
+    expect(credit.overdueLast12m).toBe(false);
+    expect(credit.dpdAccounts).toEqual([]);
+    expect(credit.dpdLenders).toEqual([]);
+    expect(credit.settlementsOrWO).toBe(0);
+    expect(credit.dpdAcrossAllTrades).toBe(false);
+    expect(credit.loanAccountsEver).toBe(1);
+    expect(credit.guarantorIgnored.map((g) => [g.lender, g.issue])).toEqual([['INTEGROFI', 'Overdue'], ['RBL', 'Settled / written-off']]);
+  });
+
+  test('open guarantor loan stays in obligations with its ownership', () => {
+    const { loans } = cibilToProfile(row, { today });
+    expect(loans.map((l) => [l.lender, l.ownership, l.emi])).toEqual([['INTEGROFI', 'Guarantor', 9000], ['HDFC BANK', 'Individual', 8000]]);
+  });
+
+  test("the customer's own DPD still counts", () => {
+    const own = { ...row, accounts: [...row.accounts, { bankName: 'AXIS', loanType: 'Personal Loan', ownership: 'Individual', status: 'Active', dpds: '30', lateMonths: ['Sep 2026 (30d)'] }] };
+    const { credit } = cibilToProfile(own, { today });
+    expect(credit.overdueLast12m).toBe(true);
+    expect(credit.dpdLenders).toEqual(['AXIS']);
   });
 });

@@ -46,7 +46,10 @@ const AUTOCOMPLETE_DEBOUNCE_MS = 250;
 const CIBIL_CREDIT_KEYS = [
   'hdfcSettlementOrWO', 'hdfcBadHistory', 'dpdAcrossAllTrades', 'settlementsOrWO', 'freshLoanAfterSettlement', 'overdueLast12m',
   'settledLenders', 'dpdLenders', 'dpdAccounts', 'loanAccountsEver', 'servedLoanAmount', 'enquiries90d', 'enquiryList',
+  'guarantorIgnored',
 ];
+const OWNERSHIPS = ['Individual', 'Joint', 'Guarantor'];
+const OWN_COLORS = { Joint: ['#eff6ff', '#1d4ed8'], Guarantor: ['#fffbeb', '#b45309'] };
 const BSA_CREDIT_KEYS = ['bouncesLast12m', 'bouncesOnlyCardOrGold'];
 const EMPTY_UPLOADS = { cibil: null, bsa: null, payslips: [] };
 const EMPTY_DOC = { busy: false, error: null, needsPassword: false, wrongPassword: false, pending: null, savedMsg: null };
@@ -1656,7 +1659,7 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
 
   const addLoan = () => patchDraft({ loans: [...draft.loans, {
     id: nextId('M', draft.loans), manual: true, lender: '', lenderType: null, productType: 'PL', openDate: '', loanAmount: 0, outstanding: 0, emi: 0,
-    emisPaid: 0, emisRemaining: null, isJoint: false, coApplicantIncomeOk: null, hlEmiPaidBy: null, treatment: 'auto', closedBeforeLoginWithProof: false,
+    emisPaid: 0, emisRemaining: null, ownership: 'Individual', isJoint: false, coApplicantIncomeOk: null, hlEmiPaidBy: null, treatment: 'auto', closedBeforeLoginWithProof: false,
     odStatus: null, foreclosureLetter: false,
   }] });
   const addCard = () => patchDraft({ cards: [...draft.cards, {
@@ -1676,7 +1679,23 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
     const showLetter = !!((line && line.bt.needsLetter) || l.foreclosureLetter);
     return (
       <tr key={l.id} style={muted ? mutedRow : undefined}>
-        <td style={td}><input style={cellInp} value={l.lender} onChange={(e) => setLoanById(l.id, { lender: e.target.value })} placeholder="Bank" title={l.lender} /></td>
+        <td style={td}>
+          <input style={cellInp} value={l.lender} onChange={(e) => setLoanById(l.id, { lender: e.target.value })} placeholder="Bank" title={l.lender} />
+          {(() => {
+            const own = OWNERSHIPS.includes(l.ownership) ? l.ownership : (l.isJoint ? 'Joint' : 'Individual');
+            const [bg, fg] = OWN_COLORS[own] || ['#fff', '#555'];
+            return (
+              <select
+                style={{ ...cellSel, marginTop: '3px', fontSize: '10px', padding: '1px 2px', fontWeight: 600, background: bg, color: fg }}
+                value={own}
+                title="Ownership (from CIBIL). Guarantor: EMI still counted; the borrower's late payments / settlement don't count against the customer."
+                onChange={(e) => setLoanById(l.id, { ownership: e.target.value, ...hlJointPatch(e.target.value === 'Joint') })}
+              >
+                {OWNERSHIPS.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            );
+          })()}
+        </td>
         <td style={td} title={l.sourceType || undefined}>
           <select style={cellSel} value={l.productType} onChange={(e) => setLoanById(l.id, { productType: e.target.value })}>
             {PRODUCT_TYPES.map((t) => <option key={t} value={t}>{TYPE_LABELS[t] || t}</option>)}
@@ -1716,7 +1735,7 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
           {isHL && (
             <div style={{ fontSize: '10px', color: '#555', marginTop: '4px', lineHeight: 1.4 }}>
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: '3px', cursor: 'pointer' }}>
-                <input type="checkbox" style={{ margin: '1px 0 0' }} checked={!!l.isJoint} onChange={(e) => setLoanById(l.id, hlJointPatch(e.target.checked))} />
+                <input type="checkbox" style={{ margin: '1px 0 0' }} checked={!!l.isJoint} onChange={(e) => setLoanById(l.id, { ...hlJointPatch(e.target.checked), ownership: e.target.checked ? 'Joint' : (l.ownership === 'Joint' ? 'Individual' : l.ownership) })} />
                 Joint (in CIBIL)
               </label>
               <label
@@ -1956,13 +1975,17 @@ function creditSummary(draft) {
   }
   if (c.hdfcSettlementOrWO) items.push('HDFC settlement / write-off');
   if (c.dpdAcrossAllTrades) items.push('DPD across all accounts');
+  const guar = Array.isArray(c.guarantorIgnored) ? c.guarantorIgnored : [];
+  const guarantorNote = guar.length
+    ? `Ignored (customer is only guarantor): ${guar.map((g) => `${g.lender} (${g.issue})`).join(', ')}`
+    : '';
   const risk = draft.riskOverride ? `Risk band: ${draft.riskOverride === 'better' ? 'Better' : 'Lower'} (override)` : 'Risk band: Auto';
   // Enquiry limits differ per bank (the result cards say if it's over), so the count is shown neutrally.
   const plCount = plEnquiries90d(c.enquiryList);
   const enquiries = plCount != null
     ? `PL enquiries (90 days): ${plCount}`
     : c.enquiries90d == null ? 'Enquiries (90 days): not known' : `Enquiries (90 days): ${c.enquiries90d}`;
-  return { text: items.length ? items.join(' · ') : 'No adverse flags', adverse: items.length > 0, risk, enquiries };
+  return { text: items.length ? items.join(' · ') : 'No adverse flags', adverse: items.length > 0, risk, enquiries, guarantorNote };
 }
 
 function CreditPanel({ draft, patchCredit, patchDraft, policies }) {
@@ -1989,6 +2012,9 @@ function CreditPanel({ draft, patchCredit, patchDraft, policies }) {
       <div style={{ fontSize: '13px', marginTop: '8px' }}>
         <span style={{ fontWeight: 700, color: summary.adverse ? '#b91c1c' : '#1a1a2e' }}>{summary.text}</span>
         <span style={{ color: '#7a8194' }}> · {summary.enquiries} · {summary.risk}</span>
+        {summary.guarantorNote && (
+          <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: 600, color: '#b45309' }}>{summary.guarantorNote}</div>
+        )}
         {ownEnquiries.length > 0 && (
           <div style={{ marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: '#b91c1c' }}>Own-bank enquiries (30 days):</span>
