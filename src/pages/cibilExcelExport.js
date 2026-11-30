@@ -65,6 +65,7 @@ export async function downloadCibilWorkbook({ customerName, score, format, repor
   wsAcc.columns = [
     { header: 'Bank Name',          key: 'bankName',      width: 24 },
     { header: 'Loan Type',          key: 'loanType',       width: 26 },
+    { header: 'Ownership',          key: 'ownership',      width: 15 },
     { header: 'Loan Amount',        key: 'loanAmount',     width: 14 },
     { header: 'Outstanding',        key: 'outstanding',    width: 14 },
     { header: 'EMI/Obligation',     key: 'emi',             width: 14 },
@@ -82,6 +83,7 @@ export async function downloadCibilWorkbook({ customerName, score, format, repor
     const row = wsAcc.addRow({
       bankName: a.bankName || '',
       loanType: a.loanType || '',
+      ownership: a.ownership || '',
       loanAmount: num(a.loanAmount),
       outstanding: num(a.outstanding),
       emi: num(a.emi),

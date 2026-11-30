@@ -299,6 +299,35 @@ function monthlyObligation(acc) {
   return emi
 }
 
+// ── Ownership (Individual / Joint / Guarantor / Authorised User) ─────────────
+export const OWNERSHIP_OPTIONS = ['Individual', 'Joint', 'Guarantor', 'Authorised User']
+const OWN_VAL_RX = 'Individual|Joint|Guarantor|Authori[sz]ed\\s*User|Add[- ]?on\\s*Card\\s*Holder|Supplementary\\s*Card\\s*Holder'
+export function normOwnership(v) {
+  const s = String(v || '').toLowerCase()
+  if (!s) return ''
+  if (s.includes('guarant')) return 'Guarantor'
+  if (s.includes('joint')) return 'Joint'
+  if (s.includes('author') || s.includes('add-on') || s.includes('addon') || s.includes('add on') || s.includes('supplement')) return 'Authorised User'
+  if (s.includes('individual')) return 'Individual'
+  return ''
+}
+// Reads ownership from one account block. Both formats print a label ("Ownership",
+// "Ownership Type", "Account Holder Type") next to the value; when the row-reconstructed text
+// puts a run of labels first and the values on the next line, the value isn't adjacent — then
+// take the first ownership word anywhere in the block. The loan-type text is removed first so a
+// "JLG" / "Joint Liability Group" product isn't read as a Joint account.
+export function extractOwnership(block, loanType = '') {
+  const adj = block.match(new RegExp(`(?:Ownership(?:\\s*Type)?|Account\\s*Holder\\s*Type|Ownership\\s*Indicator)\\s*:?\\s*(${OWN_VAL_RX})\\b`, 'i'))
+  if (adj) return normOwnership(adj[1])
+  if (!/Ownership|Account\s*Holder\s*Type/i.test(block)) return ''
+  let b = block
+  if (loanType) b = b.split(loanType).join(' ')
+  b = b.replace(/Joint\s*Liability\s*Group/gi, ' ')
+  const any = b.match(new RegExp(`\\b(${OWN_VAL_RX})\\b`, 'i'))
+  return any ? normOwnership(any[1]) : ''
+}
+const isGuarantor = acc => normOwnership(acc.ownership) === 'Guarantor'
+
 // ── CIBIL.COM PARSER ──────────────────────────────────────────────────────────
 // Detects pages whose text never made it into pdf.js's extraction at all (as opposed to pages
 // that extracted fine but in an unexpected order, which the other cleanup/regex fixes handle).
@@ -433,8 +462,7 @@ export function parseCibil(raw) {
     const closedDate = gAcc('Date\\s*Closed', '\\s+(\\d{2}\\/\\d{2}\\/\\d{4})')
     const tenure = gAcc('Repayment\\s*Tenure', '\\s+(\\d+)', 'tenure')
     const interestRate = gAcc('Rate\\s*of\\s*Interest', '\\s+([\\d.]+)', 'rate')
-    const ownershipM = payWin.match(/Ownership\s+(Individual|Joint|Guarantor|Authori[sz]ed\s*User)/i)
-    const ownership = ownershipM ? ownershipM[1].replace(/\s+/g, ' ') : ''
+    const ownership = extractOwnership(payWin, loanType)
     const isClosed = !!closedDate
     const settlementVal = (!settlement || settlement === '0' || settlement === '-') ? '' : settlement
     const writtenOffVal  = (!writtenOffRaw || writtenOffRaw === '0' || writtenOffRaw === '-') ? '' : writtenOffRaw
@@ -578,6 +606,7 @@ export function parsePaisaBazaar(text) {
     const isClosed    = !/^active$/i.test(status) || !!closedDate
 
     const accountNum  = g(/Account\s*Number\s+(X+[\w]+)/i)
+    const ownership   = extractOwnership(block, loanType)
 
     // TASK 6B: DPD — PaisaBazaar grid is icons (not text); use summary line only
     // Historical late markers in the payment grid are NOT recoverable from PDF text extraction
@@ -614,7 +643,7 @@ export function parsePaisaBazaar(text) {
     seen.add(key)
 
     accounts.push({
-      bankName, loanType, loanAmount, accountNum,
+      bankName, loanType, loanAmount, accountNum, ownership,
       outstanding: isClosed ? '0' : outstanding,
       emi, openDate, closedDate, tenure, interestRate,
       dpds, overdue: (!overdue || overdue === '0') ? '' : overdue,
@@ -653,6 +682,9 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
   const [enquiries,setEnquiries]         = useState(null)
   const [reportDate,setReportDate]       = useState(null)
   const [showAll,setShowAll]             = useState(false)
+  // Guarantor loans: the customer isn't the borrower, but most credit teams still want the EMI
+  // in the obligation. Counted by default; untick to leave them out of the total.
+  const [includeGuarantor,setIncludeGuarantor] = useState(true)
   const [editIdx,setEditIdx]             = useState(null)
   const [editData,setEditData]           = useState({})
   const [saving,setSaving]               = useState(false)
@@ -848,7 +880,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
 
   const exportExcel=async()=>{
     try{
-      const accountsForExport = accounts.map(a=>({...a, emi: monthlyObligation(a) || a.emi}))
+      const accountsForExport = accounts.map(a=>({...a, ownership: normOwnership(a.ownership) || 'Individual', emi: monthlyObligation(a) || a.emi}))
       await downloadCibilWorkbook({
         customerName, score, format, reportDate,
         mobile: customerMobile, email: customerEmail, pan: customerPAN,
@@ -986,7 +1018,9 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
   const active  = accounts.filter(a=>a.status==='Active')
   const shown   = showAll ? accounts : active
   const totOut  = active.reduce((s,a)=>s+(parseInt(String(a.outstanding||'0').replace(/[^0-9]/g,''))||0),0)
-  const totObl  = active.reduce((s,a)=>s+monthlyObligation(a),0)
+  const guarActive = active.filter(isGuarantor)
+  const guarObl = guarActive.reduce((s,a)=>s+monthlyObligation(a),0)
+  const totObl  = active.reduce((s,a)=>s+((isGuarantor(a)&&!includeGuarantor)?0:monthlyObligation(a)),0)
   const totLoan = active.reduce((s,a)=>s+(parseInt(String(a.loanAmount||'0').replace(/[^0-9]/g,''))||0),0)
   const highDpd = accounts.some(a=>{ const d=parseInt(a.dpds)||0; return d>90||(a.dpds&&String(a.dpds).includes('90+')) })
   const hasSett    = accounts.some(a=>a.settlement&&a.settlement!=='0')
@@ -1244,6 +1278,13 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
             <div style={S.hdr}>
               <h3 style={S.ttl}>Loan Summary ({shown.length} accounts)</h3>
               <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                {guarActive.length>0&&(
+                  <label style={{...S.btn(includeGuarantor?'#FFFBEB':'#F9FAFB',includeGuarantor?'#B45309':'#718096'),border:'1px solid #FDE68A'}}
+                    title="Count the EMI of loans where the customer is only the guarantor in the total obligation">
+                    <input type="checkbox" checked={includeGuarantor} onChange={e=>setIncludeGuarantor(e.target.checked)} style={{margin:0}}/>
+                    Count guarantor EMI ({guarActive.length})
+                  </label>
+                )}
                 <button style={S.btn(showAll?'#EFF6FF':'#F9FAFB',showAll?'#1D4ED8':'#718096')} onClick={()=>setShowAll(!showAll)}>{showAll?'Active Only':'Show All'}</button>
                 <button
                   style={{...S.btn('#217346'), display:'flex', alignItems:'center', gap:6}}
@@ -1273,7 +1314,7 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
             </div>
             <div style={{overflowX:'auto'}}>
               <table style={{width:'100%',borderCollapse:'collapse'}}>
-                <thead><tr>{['Bank Name','Loan Type','Loan Amount','Outstanding','EMI/Obligation','Open Date','Closed Date','DPDs','Overdue','Settlement','Status',''].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
+                <thead><tr>{['Bank Name','Loan Type','Ownership','Loan Amount','Outstanding','EMI/Obligation','Open Date','Closed Date','DPDs','Overdue','Settlement','Status',''].map(h=><th key={h} style={S.th}>{h}</th>)}</tr></thead>
                 <tbody>
                   {shown.map((acc,i)=>{
                     const ri=accounts.indexOf(acc); const isE=editIdx===ri; const dpd=parseInt(acc.dpds)||0
@@ -1281,11 +1322,24 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                     const isCard = /credit\s*card/i.test(acc.loanType||'')
                     const isGold = /gold/i.test(acc.loanType||'')
                     const oblNote = isCard ? '5% of o/s' : isGold ? '1% of o/s' : ''
+                    const own = normOwnership(acc.ownership) || 'Individual'
+                    const guar = own==='Guarantor'
+                    const oblExcluded = guar && !includeGuarantor
+                    const ownSel = (val, onChange) => (
+                      <select value={val} onChange={onChange}
+                        style={{...S.inp,padding:'4px 6px',width:'auto',fontSize:12,fontWeight:600,
+                          background:val==='Guarantor'?'#FFFBEB':val==='Joint'?'#EFF6FF':val==='Authorised User'?'#F5F3FF':'#fff',
+                          color:val==='Guarantor'?'#B45309':val==='Joint'?'#1D4ED8':val==='Authorised User'?'#6D28D9':'#2D3748'}}>
+                        {OWNERSHIP_OPTIONS.map(o=><option key={o} value={o}>{o}</option>)}
+                      </select>
+                    )
                     return(
                       <tr key={i} style={{background:i%2===0?'#fff':'#FAFAFA'}}>
                         {isE?(<>
-                          {['bankName','loanType','loanAmount','outstanding','emi','openDate','closedDate','dpds','overdue','settlement'].map(f=>(
-                            <td key={f} style={S.td}><input value={editData[f]||''} onChange={e=>setEditData({...editData,[f]:e.target.value})} style={{...S.inp,padding:'5px 8px',minWidth:70}}/></td>
+                          {['bankName','loanType','ownership','loanAmount','outstanding','emi','openDate','closedDate','dpds','overdue','settlement'].map(f=>(
+                            f==='ownership'
+                              ? <td key={f} style={S.td}>{ownSel(normOwnership(editData.ownership)||'Individual', e=>setEditData({...editData,ownership:e.target.value}))}</td>
+                              : <td key={f} style={S.td}><input value={editData[f]||''} onChange={e=>setEditData({...editData,[f]:e.target.value})} style={{...S.inp,padding:'5px 8px',minWidth:70}}/></td>
                           ))}
                           <td style={S.td}><span style={S.bdg('#E1F5EE','#0F6E56')}>{editData.status}</span></td>
                           <td style={{...S.td,whiteSpace:'nowrap'}}>
@@ -1295,11 +1349,16 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                         </>):(<>
                           <td style={{...S.td,fontWeight:600}}>{acc.bankName}</td>
                           <td style={S.td}>{acc.loanType}</td>
+                          <td style={S.td}>{ownSel(own, e=>{const u=[...accounts];u[ri]={...acc,ownership:e.target.value};setAccounts(u)})}</td>
                           <td style={S.td}>{inr(acc.loanAmount)}</td>
                           <td style={{...S.td,color:acc.outstanding&&acc.outstanding!=='0'?'#854F0B':'#718096',fontWeight:500}}>{inr(acc.outstanding)}</td>
-                          <td style={{...S.td,color:'#534AB7',fontWeight:500}}>
+                          <td style={{...S.td,color:oblExcluded?'#A0AEC0':'#534AB7',fontWeight:500}}>
                             {obl>0
-                              ? <div>{inr(obl)}{oblNote&&<div style={{fontSize:10,color:'#718096',marginTop:1}}>{oblNote}</div>}</div>
+                              ? <div>
+                                  <span style={oblExcluded?{textDecoration:'line-through'}:undefined}>{inr(obl)}</span>
+                                  {oblNote&&<div style={{fontSize:10,color:'#718096',marginTop:1}}>{oblNote}</div>}
+                                  {guar&&<div style={{fontSize:10,color:'#B45309',marginTop:1,fontWeight:600}}>{oblExcluded?'Guarantor · not in total':'Guarantor · counted'}</div>}
+                                </div>
                               : <span style={{color:'#A0AEC0'}}>—</span>
                             }
                           </td>
@@ -1341,10 +1400,15 @@ export default function CibilParser({ userRole, userId, source, onUseInCam }) {
                   {active.length>0&&(
                     <tr style={{background:'#EFF6FF',borderTop:'2px solid #BEE3F8'}}>
                       <td style={{...S.td,fontWeight:700,color:'#1A202C',fontSize:12}}>TOTAL</td>
-                      <td style={S.td}></td>
+                      <td style={S.td}></td><td style={S.td}></td>
                       <td style={{...S.td,fontWeight:700,color:'#185FA5'}}>{totLoan?'₹'+totLoan.toLocaleString('en-IN'):'—'}</td>
                       <td style={{...S.td,fontWeight:700,color:'#854F0B'}}>{totOut?'₹'+totOut.toLocaleString('en-IN'):'—'}</td>
-                      <td style={{...S.td,fontWeight:700,color:'#0F6E56'}}>{totObl?'₹'+totObl.toLocaleString('en-IN'):'—'}</td>
+                      <td style={{...S.td,fontWeight:700,color:'#0F6E56'}}>
+                        {totObl?'₹'+totObl.toLocaleString('en-IN'):'—'}
+                        {guarObl>0&&<div style={{fontSize:10,fontWeight:600,color:'#B45309',marginTop:2}}>
+                          {includeGuarantor?'incl.':'excl.'} guarantor ₹{guarObl.toLocaleString('en-IN')}
+                        </div>}
+                      </td>
                       <td style={S.td}></td><td style={S.td}></td><td style={S.td}></td>
                       <td style={S.td}></td><td style={S.td}></td><td style={S.td}></td><td style={S.td}></td>
                     </tr>
