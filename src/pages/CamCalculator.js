@@ -6,22 +6,58 @@ const fmt  = n => Math.round(+n || 0).toLocaleString('en-IN');
 const fmtL = n => ((+n || 0) / 100000).toFixed(2) + ' L';
 const pct  = v => ((+v || 0) * 100).toFixed(1) + '%';
 
-const LOAN_TYPES   = ['Personal Loan', 'Credit Card', 'Property Loan', 'Housing Loan', 'Mortgage Loan', 'Consumer Loan', 'Gold Loan', 'Car Loan', 'Other'];
+// Account types exactly as CIBIL / PaisaBazaar print them. The CAM keeps the
+// reported name verbatim (e.g. "Loan on Credit Card" stays "Loan on Credit Card",
+// not "Credit Card"); obligation rules are driven by loanCategory() below, not by
+// the label. Any imported name not in this list is still shown as-is.
+const LOAN_TYPES = [
+  'Personal Loan', 'Credit Card', 'Loan on Credit Card', 'Kisan Credit Card',
+  'Business Loan', 'Business Loan - Secured', 'Business Loan - Unsecured', 'Business Loan - General',
+  'Business Loan - Priority Sector - Small Business', 'Business Loan - Priority Sector - Agriculture',
+  'Business Loan - Priority Sector - Others', 'Business Loan Against Bank Deposits',
+  'Two-Wheeler Loan', 'Auto Loan (Personal)', 'Car Loan', 'Used Car Loan', 'Commercial Vehicle Loan',
+  'Tractor Loan', 'Construction Equipment Loan',
+  'Housing Loan', 'Home Loan', 'Property Loan', 'Loan Against Property', 'Mortgage Loan',
+  'Pradhan Mantri Awas Yojana - CLSS',
+  'Consumer Loan', 'Gold Loan', 'Education Loan', 'Loan to Professional',
+  'Loan Against Shares/Securities', 'Loan Against Bank Deposits', 'Overdraft',
+  'Secured Credit Card', 'Corporate Credit Card', 'Fleet Card',
+  'Mudra Loans - Shishu / Kishor / Tarun', 'Microfinance - Business Loan', 'Microfinance - Personal Loan',
+  'Microfinance - Housing Loan', 'Microfinance - Other', 'Leasing', 'Non-Funded Credit Facility',
+  'Other',
+];
 const OWNERSHIP    = ['Individual', 'Joint', 'Guarantor'];
 const STATUSES     = ['Live', 'Closed', 'BT'];
 const PAID_BY      = ['Self', 'Both', 'Co-applicant'];
-const PAID_BY_TYPES = ['Housing Loan', 'Mortgage Loan', 'Property Loan', 'Car Loan'];
+
+// Rule bucket for a loan-type label. Mirrors mapProductType() in
+// utils/underwritingAdapters.js so CAM and Underwriting Desk agree.
+//   CARD   -> 5% of outstanding (revolving card)
+//   BULLET -> 1% of outstanding (gold loan, Kisan Credit Card)
+//   ASSET  -> EMI with Paid By split (home / property / mortgage / vehicle)
+//   EMI    -> 100% EMI (PL, business loan, loan on credit card, etc.)
+function loanCategory(type = '') {
+  const t = String(type).toLowerCase();
+  if (t.includes('kisan')) return 'BULLET';
+  if (t.includes('loan on credit card')) return 'EMI';
+  if (t.includes('credit card')) return 'CARD';
+  if (t.includes('gold')) return 'BULLET';
+  if (/hous|home|property|mortgage|awas|\bauto\b|\bcar\b|two[- ]?wheeler/.test(t)) return 'ASSET';
+  return 'EMI';
+}
+const hasPaidBy = type => loanCategory(type) === 'ASSET';
 
 function obligatedEMI(row) {
   const emi = num(row.emi);
   const out = num(row.outstanding);
   if (row.status === 'Closed') return { val: 0, reason: 'Closed' };
   if (row.status === 'BT')     return { val: 0, reason: 'BT — 0%' };
-  if (row.loanType === 'Credit Card') return { val: out * 0.05, reason: '5% of o/s' };
-  if (row.loanType === 'Gold Loan')   return { val: out * 0.01, reason: '1% of o/s' };
+  const cat = loanCategory(row.loanType);
+  if (cat === 'CARD')   return { val: out * 0.05, reason: '5% of o/s' };
+  if (cat === 'BULLET') return { val: out * 0.01, reason: '1% of o/s' };
   const rem = (row.remEmi !== '' && row.remEmi != null) ? num(row.remEmi) : (emi > 0 ? Math.floor(out / emi) : 0);
   if (rem < 3) return { val: 0, reason: '< 3 EMIs left' };
-  if (PAID_BY_TYPES.includes(row.loanType)) {
+  if (cat === 'ASSET') {
     if (row.paidBy === 'Co-applicant') return { val: 0,         reason: 'Co-applicant 0%' };
     if (row.paidBy === 'Both')         return { val: emi * 0.5, reason: 'Both 50%' };
     return { val: emi, reason: 'Self 100%' };
@@ -49,20 +85,10 @@ const num = v => {
   return Number.isFinite(n) ? n : 0;
 };
 const isClosedStatus = s => /closed|settled|written/i.test(s || '');
-const mapCibilType = (t = '') => {
-  const s = t.toLowerCase();
-  if (s.includes('credit card')) return 'Credit Card';
-  if (s.includes('gold')) return 'Gold Loan';
-  if (s.includes('property') || s.includes('against property') || s.includes('lap')) return 'Property Loan';
-  if (s.includes('home') || s.includes('housing') || s.includes('mortgage')) return 'Housing Loan';
-  if (s.includes('consumer')) return 'Consumer Loan';
-  // Check auto/car BEFORE the generic "personal" check — CIBIL reports these as
-  // "Auto Loan Personal" / "Car Loan Personal", which also contain the word
-  // "personal" and were previously being mis-mapped to Personal Loan.
-  if (s.includes('auto') || s.includes('car')) return 'Car Loan';
-  if (s.includes('personal')) return 'Personal Loan';
-  return 'Other';
-};
+// Keep the account type exactly as reported in the CIBIL / PaisaBazaar report
+// (only whitespace tidied), so "Loan on Credit Card", "Two-Wheeler Loan",
+// "Kisan Credit Card", "Business Loan - Secured" etc. show verbatim in the CAM.
+const mapCibilType = (t = '') => String(t).replace(/\s+/g, ' ').trim() || 'Other';
 const mapCibilOwnership = (o = '') => {
   const s = String(o).toLowerCase();
   if (s.includes('guarantor')) return 'Guarantor';
@@ -91,7 +117,7 @@ const emptyRow = () => ({
 });
 
 const COLS = [
-  ['Financier', 130], ['Open Date', 100], ['Ownership', 95], ['Loan Type', 120], ['Status', 80],
+  ['Financier', 130], ['Open Date', 100], ['Ownership', 95], ['Loan Type', 150], ['Status', 80],
   ['Loan Amt', 95], ['Outstanding', 100], ['EMI', 85], ['Rem. EMI', 72],
   ['Paid By', 105], ['Obligated EMI', 100], ['Reason', 110],
 ];
@@ -170,8 +196,8 @@ export default function CamCalculator({ userRole, userId, setActivePage }) {
 
     const btRows = obligations.filter(x => x.status === 'BT');
     const btPOS = btRows.reduce((s, x) => s + num(x.outstanding), 0);
-    const btPL = btRows.filter(x => x.loanType === 'Personal Loan').length;
-    const btCard = btRows.filter(x => x.loanType === 'Credit Card').length;
+    const btPL = btRows.filter(x => /personal loan/i.test(x.loanType)).length;
+    const btCard = btRows.filter(x => loanCategory(x.loanType) === 'CARD').length;
     const btOther = btRows.length - btPL - btCard;
     const btNotEligible = btPOS > totalEligibility;
     const amountInHand = offered - btPOS;
@@ -217,13 +243,13 @@ export default function CamCalculator({ userRole, userId, setActivePage }) {
       r.financier, r.openDate, r.ownership, r.loanType, r.status,
       num(r.loanAmount), num(r.outstanding), num(r.emi),
       r.remEmi === '' ? '' : num(r.remEmi),
-      PAID_BY_TYPES.includes(r.loanType) ? r.paidBy : '',
+      hasPaidBy(r.loanType) ? r.paidBy : '',
       Math.round(r.obligatedVal), r.obligatedReason,
     ]));
     aoa.push([]); aoa.push(['ELIGIBILITY SUMMARY']);
     buildSummaryRows().forEach(([k, v]) => aoa.push([k, v]));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [{ wch: 18 }, { wch: 12 },{ wch: 11 }, { wch: 14 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 13 }, { wch: 16 }];
+    ws['!cols'] = [{ wch: 18 }, { wch: 12 },{ wch: 11 }, { wch: 26 }, { wch: 8 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 9 }, { wch: 12 }, { wch: 13 }, { wch: 16 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'CAM');
     XLSX.writeFile(wb, `CAM_${(customerName || 'customer').replace(/[^\w]+/g, '_')}.xlsx`);
@@ -235,7 +261,7 @@ export default function CamCalculator({ userRole, userId, setActivePage }) {
     lines.push(['Financier', 'Open Date', 'Ownership', 'Loan Type', 'Status', 'Loan Amt', 'Outstanding', 'EMI', 'Rem. EMI', 'Paid By', 'Obligated EMI', 'Reason'].map(esc).join(','));
     calc.rows.forEach(r => lines.push([
       r.financier, r.openDate, r.ownership, r.loanType, r.status, num(r.loanAmount), num(r.outstanding), num(r.emi),
-      r.remEmi === '' ? '' : num(r.remEmi), PAID_BY_TYPES.includes(r.loanType) ? r.paidBy : '',
+      r.remEmi === '' ? '' : num(r.remEmi), hasPaidBy(r.loanType) ? r.paidBy : '',
       Math.round(r.obligatedVal), r.obligatedReason,
     ].map(esc).join(',')));
     lines.push('');
@@ -282,13 +308,13 @@ export default function CamCalculator({ userRole, userId, setActivePage }) {
             <thead><tr>{COLS.map(([h], i) => <th key={i} style={{ ...th, textAlign: i >= 5 && i <= 10 ? 'right' : 'left' }}>{h}</th>)}</tr></thead>
             <tbody>
               {calc.rows.map(r => {
-                const showPaidBy = PAID_BY_TYPES.includes(r.loanType);
+                const showPaidBy = hasPaidBy(r.loanType);
                 return (
                   <tr key={r.id}>
                     <td style={td}><input style={cellInp} value={r.financier} onChange={e => updateRow(r.id, 'financier', e.target.value)} placeholder="Bank" /></td>
                     <td style={td}><input style={cellInp} value={r.openDate} onChange={e => updateRow(r.id, 'openDate', e.target.value)} placeholder="dd/mm/yyyy" /></td>
                     <td style={td}><select style={cellSel} value={r.ownership} onChange={e => updateRow(r.id, 'ownership', e.target.value)}>{OWNERSHIP.map(o => <option key={o}>{o}</option>)}</select></td>
-                    <td style={td}><select style={cellSel} value={r.loanType} onChange={e => updateRow(r.id, 'loanType', e.target.value)}>{LOAN_TYPES.map(o => <option key={o}>{o}</option>)}</select></td>
+                    <td style={td}><select style={cellSel} title={r.loanType} value={r.loanType} onChange={e => updateRow(r.id, 'loanType', e.target.value)}>{(LOAN_TYPES.includes(r.loanType) || !r.loanType ? LOAN_TYPES : [r.loanType, ...LOAN_TYPES]).map(o => <option key={o}>{o}</option>)}</select></td>
                     <td style={td}><select style={cellSel} value={r.status} onChange={e => updateRow(r.id, 'status', e.target.value)}>{STATUSES.map(o => <option key={o}>{o}</option>)}</select></td>
                     <td style={td}><input style={{ ...cellInp, textAlign: 'right' }} value={r.loanAmount} onChange={e => updateRow(r.id, 'loanAmount', e.target.value)} placeholder="0" /></td>
                     <td style={td}><input style={{ ...cellInp, textAlign: 'right' }} value={r.outstanding} onChange={e => updateRow(r.id, 'outstanding', e.target.value)} placeholder="0" /></td>
