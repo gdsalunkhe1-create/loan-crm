@@ -603,6 +603,14 @@ export function rateAddOnText(rate, adj, months, scenario, cibilScore) {
   return `incl. +${rate.addOn.toFixed(2)}%${parts.length ? ` for ${parts.join(' / ')}` : ''}`;
 }
 
+// BT allowed only after confirming with the bank (bt.confirm — e.g. Fibe / KreditBee at most banks):
+// amber "BT — confirm with HDFC" chip instead of the green "BT", bt.why as the tooltip. null otherwise.
+export function btConfirmNote(line, bankLabel) {
+  const bt = line && line.bt;
+  if (!bt || !bt.ok || !bt.confirm || bt.topUp) return null;
+  return { text: `BT — confirm with ${shortBankName(bankLabel)}`, why: bt.why || '' };
+}
+
 // What a loan's Treatment does at the bank in "Counted for" (line = that bank's obligations line).
 export function treatmentNote(loan, line, bankLabel) {
   const t = treatmentChoice(loan);
@@ -1030,7 +1038,8 @@ export function btSummary(result, loans, cards, eligible) {
     if (l.closedBeforeLoginWithProof) {
       rows.closed.push({ id: l.id, name: l.lender, amount: l.outstanding || 0, emi: l.emi || 0 });
     } else if (btSet.has(l.id)) {
-      rows.bt.push({ id: l.id, name: l.lender, pos: l.outstanding || 0, emi: l.obligation.amount || 0, topUp: isTopUp(best, l.id) });
+      rows.bt.push({ id: l.id, name: l.lender, pos: l.outstanding || 0, emi: l.obligation.amount || 0, topUp: isTopUp(best, l.id),
+        confirm: !!(l.bt && l.bt.confirm && !isTopUp(best, l.id)), why: l.bt && l.bt.confirm ? l.bt.why : null });
     } else if (l.obligation.amount > 0) {
       const why = l.bt && !l.bt.ok && l.bt.why ? `${l.bt.why} — not taken in BT` : null;
       rows.obligated.push({ id: l.id, name: l.lender, emi: l.obligation.amount, rule: l.obligation.rule, why });

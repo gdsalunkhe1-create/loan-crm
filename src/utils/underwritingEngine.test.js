@@ -214,7 +214,7 @@ test('BT lists: Vivifin never, Hero FinCorp only with foreclosure letter, ICICI 
   expect(i.notes.join()).toMatch(/HERO FINCORP: can be taken in BT once the foreclosure letter/);
   expect(i.warnings[0]).toMatch(/^Confirm .*TCL.* not OD/);
   const h = evaluateBank(policy, { ...base, loans });
-  expect(ok(h)).toEqual({ vivi: false, hero: false, pfl: false, tcl: true });
+  expect(ok(h)).toEqual({ vivi: false, hero: false, pfl: true, tcl: true });   // Poonawalla in the common NBFC list (2 Dec 2026)
   const withLetter = evaluateBank(policy, { ...base, loans: loans.map((l) => (l.id === 'hero' ? { ...l, foreclosureLetter: true } : l)) });
   expect(ok(withLetter).hero).toBe(true);
   const odNoEmi = evaluateBank(icici, { ...iBase, loans: loans.map((l) => (l.id === 'tcl' ? { ...l, odStatus: 'od_no_emi' } : l)) });
@@ -509,7 +509,8 @@ test('Bandhan (one-pager Nov 2026): FOIR 50/60/65/70, 75% at 1L+ with own house 
     { id: 'k', lender: 'KRAZYBEE', productType: 'PL', outstanding: 50000, emi: 5000, emisPaid: 20 },
     { id: 'own', lender: 'BANDHAN BANK', productType: 'PL', outstanding: 200000, emi: 8000, emisPaid: 9 },
     { id: 'g', lender: 'MUTHOOT', productType: 'GOLD', outstanding: 300000 }] }));
-  expect(Object.fromEntries(bt.obligations.loans.map((l) => [l.id, l.bt.ok]))).toEqual({ a: false, b: true, k: false, own: true, g: false });
+  expect(Object.fromEntries(bt.obligations.loans.map((l) => [l.id, l.bt.ok]))).toEqual({ a: false, b: true, k: true, own: true, g: false });   // KreditBee: allowed, confirm with bank (2 Dec 2026)
+  expect(bt.obligations.loans.find((l) => l.id === 'k').bt.why).toMatch(/KreditBee: confirm with Bandhan Bank before login/);
   expect(bt.obligations.loans.find((l) => l.id === 'g').obligation.amount).toBe(0);
   const enq = (n) => evaluateBank(bandhan, p({ netSalary: 90000, credit: { enquiryList: Array.from({ length: n }, (_, i) => ({ lender: 'X', product: 'Personal Loan', daysAgo: i + 1 })) } })).status;
   expect([enq(3), enq(5), enq(7)]).toEqual(['ELIGIBLE', 'DEVIATION', 'NOT_ELIGIBLE']);   // 6+ declined unless duplicates
@@ -600,7 +601,7 @@ test('Poonawalla: FOIR by income segment x category x risk, 7-year with +0.50%, 
   expect(evaluateBank(pfl, p({ netSalary: 300000, company: { categoriesByBank: { poonawalla_fincorp: 'CAT D' } } })).best.eligibleAmount).toBeLessThanOrEqual(1000000);
   // card + app loan BT
   const bt = evaluateBank(pfl, p({ netSalary: 150000,
-    loans: [{ id: 'kb', lender: 'KRAZYBEE', productType: 'PL', outstanding: 40000, emi: 6000, emisPaid: 1, emisRemaining: 6 },
+    loans: [{ id: 'kb', lender: 'KRAZYBEE', productType: 'PL', outstanding: 60000, emi: 6000, emisPaid: 1, emisRemaining: 10 },
             { id: 'pl', lender: 'AXIS BANK', productType: 'PL', outstanding: 500000, emi: 15000, emisPaid: 3, emisRemaining: 40 }],
     cards: [{ id: 'c1', issuer: 'SBI CARD', outstanding: 200000 }] }));
   const ok = Object.fromEntries(bt.obligations.loans.map((l) => [l.id, l.bt.ok]));
@@ -945,4 +946,48 @@ test('Prema-type case (27 Nov): Poonawalla metro 60L, city missing not capped; H
   const low = evaluateBank(policy, P({ city: 'Hyderabad', cibilScore: 730 }));
   expect(low.goodProfile).toEqual({ good: false, why: 'CIBIL below 750' });
   expect(low.best.eligibleBy).toBe('multiplier');
+});
+
+test('BT (2 Dec 2026): consumer-durable loans never in BT; loans under ₹50,000 outstanding not taken at any bank', () => {
+  const pols = [policy, icici, kotak, indusind, lt, bandhan, yes, pfl, axis, tata, chola];
+  for (const pol of pols) expect(pol.balance_transfer.min_outstanding).toBe(50000);
+  const pr = { netSalary: 120000, grossSalary: 150000, ownHouse: true, cibilScore: 770, city: 'Pune', cards: [], credit: {},
+    company: { categoriesByBank: { chola: 'CAT A' } },
+    loans: [{ id: 'cd', lender: 'KARUR VYSYA', productType: 'CD', outstanding: 7939, emi: 700, emisPaid: 57 },
+      { id: 'cdBig', lender: 'BAJAJ FIN', productType: 'CD', outstanding: 90000, emi: 5000, emisPaid: 12 },
+      { id: 'small', lender: 'AXIO', productType: 'PL', outstanding: 40000, emi: 3000, emisPaid: 20 },
+      { id: 'pl', lender: 'BAJAJ FIN LTD', productType: 'PL', outstanding: 300000, emi: 10000, emisPaid: 20 }] };
+  const r = evaluateBank(chola, pr);
+  const bt = Object.fromEntries(r.obligations.loans.map((l) => [l.id, l.bt]));
+  expect(bt.cd.ok).toBe(false);
+  expect(bt.cdBig.why).toMatch(/CD not taken in BT/);
+  expect(bt.small.why).toMatch(/doesn't take loans under ₹50,000 outstanding in BT/);
+  expect(bt.pl.ok).toBe(true);
+  expect(r.scenarios.every((s) => s.bt.every((id) => id === 'pl'))).toBe(true);
+});
+
+test('Common NBFC BT list and lender lock-ins (2 Dec 2026)', () => {
+  const L = (lender, emisPaid, extra = {}) => ({ id: lender, lender, productType: 'PL', outstanding: 300000, emi: 10000, emisPaid, ...extra });
+  const pr = (loans) => ({ ...base, netSalary: 150000, cibilScore: 780, city: 'Pune', cards: [], credit: {},
+    company: { category: 'CAT A', categoryConfirmed: true, categoriesByBank: { lt: 'CAT A', poonawalla_fincorp: 'CAT A', yes: 'CAT A', kotak: 'CAT A' } }, loans });
+  const okAt = (pol, loans) => Object.fromEntries(evaluateBank(pol, pr(loans)).obligations.loans.map((l) => [l.id, l.bt.ok]));
+  // every bank's list has the 12 NBFCs + Fibe / KreditBee
+  for (const pol of [policy, icici, kotak, indusind, lt, bandhan, yes, pfl, axis, tata, chola]) {
+    const names = pol.balance_transfer.nbfc_whitelist.map((w) => w.name).join();
+    for (const n of ['L&T Finance', 'Aditya Birla', 'Bajaj Finance', 'Axis Finance', 'Hero FinCorp', 'Tata Capital', 'Cholamandalam', 'InCred', 'Finnable', 'TVS Credit', 'Navi', 'Poonawalla', 'Fibe', 'KreditBee']) expect(names).toMatch(new RegExp(n));
+  }
+  // lock-ins of the lender being closed (Kotak: 6 EMIs minimum for NBFCs)
+  expect(okAt(kotak, [L('ADITYA BIRLA FINANCE', 6), L('HERO FINCORP', 6, { foreclosureLetter: true }), L('AXIS FINANCE', 11), L('AXIS FINANCE', 12, { id: 'af12' }), L('INCRED FINANCE', 6), L('TVS CREDIT', 6)]))
+    .toEqual({ 'ADITYA BIRLA FINANCE': true, 'HERO FINCORP': true, 'AXIS FINANCE': false, af12: true, 'INCRED FINANCE': true, 'TVS CREDIT': true });
+  const r = evaluateBank(kotak, pr([L('YES BANK', 10), L('IDFC FIRST BANK', 11), L('BANDHAN BANK', 12)]));
+  expect(Object.fromEntries(r.obligations.loans.map((l) => [l.id, l.bt.ok]))).toEqual({ 'YES BANK': false, 'IDFC FIRST BANK': false, 'BANDHAN BANK': true });
+  expect(r.obligations.loans[0].bt.why).toMatch(/Yes Bank lock-in: BT only after 12 months/);
+  // Fibe / KreditBee: L&T after 6 months, Poonawalla after 1 EMI, others with a confirm note
+  expect(okAt(lt, [L('FIBE', 5), L('KREDITBEE', 6)])).toEqual({ FIBE: false, KREDITBEE: true });
+  expect(okAt(pfl, [L('FIBE', 1)])).toEqual({ FIBE: true });
+  const k = evaluateBank(kotak, pr([L('KREDITBEE', 7)])).obligations.loans[0].bt;
+  expect(k.ok).toBe(true);
+  expect(k.confirm).toBe(true);
+  // Yes Bank now needs 6 EMIs on the loan being taken over
+  expect(okAt(yes, [L('BAJAJ FINANCE', 5), L('BAJAJ FINANCE', 6, { id: 'b6' })])).toEqual({ 'BAJAJ FINANCE': false, b6: true });
 });

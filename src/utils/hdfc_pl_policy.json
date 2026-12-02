@@ -1,7 +1,7 @@
 {
   "bank": "HDFC Bank",
   "product": "Personal Loan (salaried)",
-  "policy_version": "v21-2026-11-27",
+  "policy_version": "v22-2026-12-02",
   "sources": {
     "multiplier_grid": "HDFC_Multiplier.pdf (file metadata dated Dec 2018 - confirm still current)",
     "rules": "Gauri's policy notes, 12 Oct 2026"
@@ -848,7 +848,9 @@
           "LT FINANCE",
           "LTFIN",
           "LTFS",
-          "L&TFIN"
+          "L&TFIN",
+          "LNTFIN",
+          "LNT FIN"
         ]
       },
       {
@@ -897,6 +899,69 @@
           "SMICC",
           "FULLERTON"
         ]
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ]
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ]
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ]
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ]
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ]
+      },
+      {
+        "name": "Poonawalla Fincorp",
+        "match": [
+          "POONAWALLA",
+          "POONAWALA",
+          "PFL",
+          "POONAFIN"
+        ]
+      },
+      {
+        "name": "Fibe",
+        "match": [
+          "FIBE",
+          "EARLYSALARY",
+          "EARLY SALARY",
+          "SOCIAL WORTH"
+        ],
+        "confirm": true
+      },
+      {
+        "name": "KreditBee",
+        "match": [
+          "KREDITBEE",
+          "KREDIT BEE",
+          "KRAZYBEE",
+          "KRAZY BEE"
+        ],
+        "confirm": true
       }
     ],
     "non_whitelisted_nbfc": "cannot be BT'd - stays as obligation",
@@ -949,9 +1014,87 @@
     "own_bank_note": "Own-bank loans are not BT'd; they are closed through a top-up (Gauri, 20 Oct 2026). Top-up uses the bank BT minimum EMIs until a separate rule is given.",
     "lender_lock_in": [
       {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ],
+        "months": 3
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ],
+        "months": 6
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ],
+        "months": 6
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Yes Bank",
+        "match": [
+          "YES BANK"
+        ],
+        "months": 12
+      },
+      {
         "name": "IndusInd Bank",
         "match": [
           "INDUSIND"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Bandhan Bank",
+        "match": [
+          "BANDHAN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "IDFC First Bank",
+        "match": [
+          "IDFC"
         ],
         "months": 12
       }
@@ -959,7 +1102,11 @@
     "od_interest_only_after_months": 6,
     "od_note": "HDFC takes any OD (Bajaj Flexi etc.) in BT after 6 months, even if only interest is being paid (Gauri, 7 Nov 2026)",
     "top_up_min_emis": 3,
-    "top_up_note": "Top-up of own-bank loan after 3 months (Gauri, 23 Nov 2026)"
+    "top_up_note": "Top-up of own-bank loan after 3 months (Gauri, 23 Nov 2026)",
+    "min_outstanding": 50000,
+    "min_outstanding_note": "Loans under ₹50,000 outstanding not taken in BT (Gauri, 2 Dec 2026)",
+    "nbfc_whitelist_note": "Common NBFC BT list (Gauri, 2 Dec 2026): L&T, ABCL, Bajaj, Axis Finance, Hero, Tata Capital, Chola, InCred, Finnable, TVS Credit, Navi, Poonawalla, Fibe, KreditBee",
+    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply"
   },
   "obligations": {
     "credit_card": {

@@ -8,7 +8,7 @@
     "PFL"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v5-2026-11-25",
+  "policy_version": "v6-2026-12-02",
   "sources": {
     "rules": "Gauri's template + Poonawalla FOIR norms, rate grid, policy norms update (proposed), 5 Nov 2026",
     "policy_norms_update": "Poonawalla \"Policy Norms Update\" flyer, 20 Nov 2026"
@@ -1717,7 +1717,9 @@
         "ARKA FINCAP",
         "BAJAJ HOUSING",
         "ADITYA BIRLA HOUSING",
-        "KISETSU"
+        "KISETSU",
+        "KREDIT BEE",
+        "KRAZY BEE"
       ],
       "min_emis": 1
     },
@@ -1728,16 +1730,215 @@
     "max_total": 8,
     "lender_lock_in": [
       {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ],
+        "months": 3
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ],
+        "months": 6
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ],
+        "months": 6
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Yes Bank",
+        "match": [
+          "YES BANK"
+        ],
+        "months": 12
+      },
+      {
         "name": "IndusInd Bank",
         "match": [
           "INDUSIND"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Bandhan Bank",
+        "match": [
+          "BANDHAN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "IDFC First Bank",
+        "match": [
+          "IDFC"
         ],
         "months": 12
       }
     ],
     "note": "Up to 8 in total (PL 5–6, cards 4–5, app loans 3–4). PL BT after 6 EMIs (+1 loan with 3 EMIs); app loans after 1 EMI; cards need 2 months' statements",
     "card_bt_min_outstanding": 50000,
-    "top_up_note": "Top-up of own-bank loan after 6 months (Gauri, 23 Nov 2026)"
+    "top_up_note": "Top-up of own-bank loan after 6 months (Gauri, 23 Nov 2026)",
+    "min_outstanding": 50000,
+    "min_outstanding_note": "Loans under ₹50,000 outstanding not taken in BT (Gauri, 2 Dec 2026)",
+    "nbfc_whitelist": [
+      {
+        "name": "L&T Finance",
+        "match": [
+          "L&T FIN",
+          "L AND T FIN",
+          "LT FINANCE",
+          "LTFIN",
+          "LTFS",
+          "L&TFIN",
+          "LNTFIN",
+          "LNT FIN"
+        ]
+      },
+      {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ]
+      },
+      {
+        "name": "Bajaj Finance",
+        "match": [
+          "BAJAJ FIN",
+          "BAJAJFIN"
+        ]
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ]
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ]
+      },
+      {
+        "name": "Tata Capital",
+        "match": [
+          "TATA CAPITAL",
+          "TATA CAP",
+          "TATACAP",
+          "TCL",
+          "TCFSL"
+        ]
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ]
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ]
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ]
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ]
+      },
+      {
+        "name": "Navi Finserv",
+        "match": [
+          "NAVI"
+        ]
+      },
+      {
+        "name": "Poonawalla Fincorp",
+        "match": [
+          "POONAWALLA",
+          "POONAWALA",
+          "PFL",
+          "POONAFIN"
+        ]
+      },
+      {
+        "name": "Fibe",
+        "match": [
+          "FIBE",
+          "EARLYSALARY",
+          "EARLY SALARY",
+          "SOCIAL WORTH"
+        ],
+        "confirm": true
+      },
+      {
+        "name": "KreditBee",
+        "match": [
+          "KREDITBEE",
+          "KREDIT BEE",
+          "KRAZYBEE",
+          "KRAZY BEE"
+        ],
+        "confirm": true
+      }
+    ],
+    "nbfc_whitelist_note": "Common NBFC BT list (Gauri, 2 Dec 2026): L&T, ABCL, Bajaj, Axis Finance, Hero, Tata Capital, Chola, InCred, Finnable, TVS Credit, Navi, Poonawalla, Fibe, KreditBee",
+    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply"
   },
   "obligations": {
     "credit_card": {

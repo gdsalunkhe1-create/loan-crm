@@ -1070,7 +1070,7 @@ describe('bureau profile select', () => {
 describe('Poonawalla: risk segment, card / app-loan BT chips', () => {
   const pfl = require('./poonawalla_pl_policy.json');
   const fmtL = (n) => `₹${(n / 100000).toFixed(2)}L`;
-  const loans = [{ id: 'kb', lender: 'KRAZYBEE', productType: 'PL', outstanding: 40000, emi: 6000, emisPaid: 1, emisRemaining: 6 },
+  const loans = [{ id: 'kb', lender: 'KRAZYBEE', productType: 'PL', outstanding: 60000, emi: 6000, emisPaid: 1, emisRemaining: 6 },
     { id: 'pl', lender: 'AXIS BANK', productType: 'PL', outstanding: 500000, emi: 15000, emisPaid: 3, emisRemaining: 40 }];
   const cards = [{ id: 'c1', issuer: 'SBI CARD', limit: 300000, outstanding: 200000 }];
   const profile = { netSalary: 150000, cibilScore: 760, city: 'Pune', loans, cards, credit: { enquiryList: [] },
@@ -1096,10 +1096,13 @@ describe('Poonawalla: risk segment, card / app-loan BT chips', () => {
     expect(isBtCard(s, 'c1')).toBe(true);
     expect(isBtCard(s, 'pl')).toBe(false);
     expect(btChipText(s, 'c1', loans, cards, fmtL)).toBe('SBI CARD · ₹2.00L (card)');
-    expect(btChipText(s, 'kb', loans, cards, fmtL)).toBe('KRAZYBEE · ₹0.40L (app)');
+    expect(btChipText(s, 'kb', loans, cards, fmtL)).toBe('KRAZYBEE · ₹0.60L (app)');
     expect(btChipText(s, 'pl', loans, cards, fmtL)).toBe('AXIS BANK · ₹5.00L');
     expect(rateAddOnLine(s, 760)).toBe('Rate includes +1.25% for card / app-loan BT');
     expect(rateAddOnLine({ ...s, rateAddOn: 0 }, 760)).toBeNull();
+    // 2 Dec: under ₹50,000 outstanding is never taken in BT.
+    const small = evaluateBank(pfl, { ...profile, loans: [{ ...loans[0], outstanding: 40000 }, loans[1]] });
+    expect(small.scenarios.some((x) => x.bt.includes('kb'))).toBe(false);
     expect(rateAddOnLine({ rateAddOn: 1, btCards: [], btApps: [] }, -1)).toBe('Rate includes +1% for no CIBIL score');
   });
 
@@ -1827,5 +1830,48 @@ describe('Guarantor accounts', () => {
     const { credit } = cibilToProfile(own, { today });
     expect(credit.overdueLast12m).toBe(true);
     expect(credit.dpdLenders).toEqual(['AXIS']);
+  });
+});
+
+describe('Common NBFC BT list, lender lock-ins, Fibe confirm, ₹50K minimum (2 Dec)', () => {
+  const A = require('./underwritingAdapters');
+  const hdfc = require('./hdfc_pl_policy.json');
+  const lt = require('./lt_pl_policy.json');
+  const prof = (loans) => ({ netSalary: 150000, cibilScore: 780, city: 'Pune', salaryAccountBank: 'ICICI Bank', credit: { enquiryList: [] }, cards: [], loans,
+    company: { name: 'X', category: 'CAT A', categoryConfirmed: true, categoriesByBank: { hdfc_bank: 'CAT A', lt: 'CAT A' }, confirmedByBank: {} } });
+  const lineOf = (r, id) => r.obligations.loans.find((l) => l.id === id);
+
+  test('Fibe at HDFC: amber "BT — confirm with HDFC" chip (bt.why tooltip), BT summary row flagged confirm', () => {
+    const fibe = { id: 'f', lender: 'FIBE', productType: 'PL', outstanding: 150000, emi: 8000, emisPaid: 8, emisRemaining: 18, treatment: 'bt' };
+    const r = evaluateBank(hdfc, prof([fibe]));
+    const line = lineOf(r, 'f');
+    expect(line.bt.ok).toBe(true);
+    expect(line.bt.confirm).toBe(true);
+    const note = A.btConfirmNote(line, hdfc.bank);
+    expect(note.text).toBe('BT — confirm with HDFC');
+    expect(note.why).toMatch(/— Fibe: confirm with HDFC Bank before login$/);
+    expect(r.best.bt).toContain('f');
+    const row = A.btSummary(r, [fibe], [], r.best.eligibleAmount).rows.bt.find((x) => x.id === 'f');
+    expect(row.confirm).toBe(true);
+    expect(row.why).toBe(line.bt.why);
+    // L&T takes Fibe only after 6 months: no confirm chip, a red reason instead.
+    const atLt = lineOf(evaluateBank(lt, prof([{ ...fibe, emisPaid: 4 }])), 'f');
+    expect(atLt.bt.ok).toBe(false);
+    expect(A.btConfirmNote(atLt, lt.bank)).toBeNull();
+  });
+
+  test('plain BT loan has no confirm chip', () => {
+    const bajaj = { id: 'b', lender: 'BAJAJ FINANCE', productType: 'PL', outstanding: 300000, emi: 10000, emisPaid: 12, emisRemaining: 30 };
+    const r = evaluateBank(hdfc, prof([bajaj]));
+    expect(A.btConfirmNote(lineOf(r, 'b'), hdfc.bank)).toBeNull();
+    expect(A.btConfirmNote(null, hdfc.bank)).toBeNull();
+  });
+
+  test('lender lock-in text shows in the red "Not taken in BT by <bank>" line', () => {
+    const hero = { id: 'h', lender: 'HERO FINCORP', productType: 'PL', outstanding: 200000, emi: 9000, emisPaid: 4, emisRemaining: 20, treatment: 'bt' };
+    const r = evaluateBank(hdfc, prof([hero]));
+    expect(A.treatmentNote(hero, lineOf(r, 'h'), hdfc.bank)).toEqual({ tone: 'red', text: 'Not taken in BT by HDFC Bank: Hero FinCorp lock-in: BT only after 6 months (4 paid)' });
+    const abfl = { id: 'a', lender: 'ADITYA BIRLA FINANCE', productType: 'PL', outstanding: 200000, emi: 9000, emisPaid: 2, emisRemaining: 20, treatment: 'bt' };
+    expect(A.treatmentNote(abfl, lineOf(evaluateBank(hdfc, prof([abfl])), 'a'), hdfc.bank).text).toMatch(/Aditya Birla.* lock-in: BT only after 3 months \(2 paid\)/);
   });
 });

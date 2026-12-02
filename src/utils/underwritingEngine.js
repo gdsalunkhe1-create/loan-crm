@@ -19,7 +19,7 @@
 //             bouncesLast12m: 0, overdueLast12m: false, bouncesOnlyCardOrGold: false }
 // }
 
-const UNSECURED_BT_TYPES = ['PL', 'BL', 'CONSUMER', 'OTHER'];
+const UNSECURED_BT_TYPES = ['PL'];   // default when a policy has no product_types: personal loans only (CD / consumer loans are a different product)
 const ONE_PCT_TYPES = ['GOLD', 'OD', 'KCC'];
 
 export const fmtINR = (n) => '₹' + Math.round(n || 0).toLocaleString('en-IN');
@@ -524,9 +524,11 @@ function btCandidate(policy, loan) {
     return { ok: false, why: `${loan.emisPaid || 0}/${need} EMIs paid` };
   }
   const odUnconfirmed = needsOdCheck(policy, loan) && !loan.odStatus;
+  const wl = matchWhitelist(policy, loan.lender);   // e.g. Fibe / KreditBee: most banks take them only after confirming with the bank
   return {
     ok: true,
-    why: `${kind === 'bank' ? 'Bank' : 'NBFC'}, ${loan.emisPaid} EMIs paid${letterLender ? ', foreclosure letter received' : ''}`,
+    confirm: !!wl?.confirm,
+    why: `${kind === 'bank' ? 'Bank' : 'NBFC'}, ${loan.emisPaid} EMIs paid${letterLender ? ', foreclosure letter received' : ''}${wl?.confirm ? ` — ${wl.name}: confirm with ${policy.bank} before login` : ''}`,
     odUnconfirmed,
   };
 }

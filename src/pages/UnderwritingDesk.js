@@ -25,7 +25,7 @@ import {
   extractEmployerName, treatmentChoice, treatmentPatch, loanReason, isBtCard, btChipText, rateAddOnLine, riskSegmentPatch, hlJointPatch, hlIncomeOkPatch, hlPayerPatch,
   cardOutstandingPatch, cardCountedShare, isZeroBalanceLoan, loanNeedsEmi, emiLooksTooLow, ownBankEnquiries, plEnquiries90d,
   scorecardPatch, scorecardTone, isClosureNote, closureLineText, visibleClosurePlan, rankResults, pickedFirst, closeLoansPatch, closeAllSuggestion,
-  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
+  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
   isUnlistedFor, searchedIncorporationYear, BUREAU_TIERS, bureauTierLabel, bureauTierPatch, cardReason, isZeroBalanceCard, isBulletLoan, bulletNote, termEmiTotal,
   countedObligationsTotal, sameCompany, isExactMatch, uniqueCompanyNames,
   isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, bankAskChips, topUpLoanNote, ownBankTopUpNote,
@@ -1725,7 +1725,7 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
           <select style={cellSel} value={treatmentChoice(l)} onChange={(e) => setLoanById(l.id, treatmentPatch(e.target.value))}>
             {TREATMENTS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
-          <TreatmentNote note={treatmentNote(l, line, entry ? entry.label : 'this bank')} />
+          <TreatmentNote note={treatmentNote(l, line, entry ? entry.label : 'this bank')} confirm={btConfirmNote(line, entry ? entry.label : 'this bank')} />
           <TopUpNote note={topUpLoanNote(l, line, best)} />
           {closeLoan.has(l.id) && (
             <div style={{ marginTop: '4px' }} title={`closing raises eligibility by ${fmtINR(closeLoan.get(l.id).gain)}`}>
@@ -1793,7 +1793,9 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
         </td>
         <td style={{ ...td, ...num }}>
           <div style={{ fontWeight: 700, fontSize: '12px' }}>{line ? fmt(line.obligation.amount) : '—'}</div>
-          <ReasonLine text={loanReason(l, line, best)} />
+          {best && best.bt.includes(l.id) && btConfirmNote(line, entry ? entry.label : 'this bank')
+            ? <BtConfirmChip note={btConfirmNote(line, entry ? entry.label : 'this bank')} />
+            : <ReasonLine text={loanReason(l, line, best)} />}
         </td>
         <td style={td}>
           <button style={btnGhostSm} title="Remove row" onClick={() => removeLoan(l.id)}>✕</button>
@@ -2282,7 +2284,7 @@ function BtSummaryTable({ result, loans, cards, eligible, defaultOpen }) {
   const best = result.best;
   const sub = { fontSize: '11px', color: '#9aa1b2' };
   const groups = [
-    ['bt', hasTopUp(best) ? 'Taken in BT / top-up' : 'Taken in BT', rows.bt, (r) => <>{r.name}{r.topUp ? ' (top-up)' : ''} · POS {fmtINR(r.pos)} · EMI freed {fmtINR(r.emi)}/month</>],
+    ['bt', hasTopUp(best) ? 'Taken in BT / top-up' : 'Taken in BT', rows.bt, (r) => <>{r.name}{r.topUp ? ' (top-up)' : ''} · POS {fmtINR(r.pos)} · EMI freed {fmtINR(r.emi)}/month{r.confirm && <span title={r.why || undefined} style={{ ...tag(CONFIRM_AMBER.background, CONFIRM_AMBER.color), marginLeft: '6px', cursor: 'help' }}>confirm</span>}</>],
     ['closed', 'Closed before login', rows.closed, (r) => <>{r.name} · pay {fmtINR(r.amount)} · EMI removed {fmtINR(r.emi)}/month</>],
     ['obligated', 'Still obligated', rows.obligated, (r) => <>{r.name} · {fmtINR(r.emi)}/month <span style={sub}>({r.rule})</span>{r.why && <div style={sub}>{r.why}</div>}</>],
     ['notCounted', 'Not counted', rows.notCounted, (r) => <>{r.name} · <span style={sub}>{r.why}</span></>],
@@ -2698,10 +2700,16 @@ function AskCustomerPopup({ rows, onGo, onLater }) {
   );
 }
 
-function TreatmentNote({ note }) {
+function TreatmentNote({ note, confirm }) {
   if (!note) return null;
-  if (note.tone === 'green') return <ReasonLine text="BT" />;
+  if (note.tone === 'green') return confirm ? <BtConfirmChip note={confirm} /> : <ReasonLine text="BT" />;
   return <div style={{ fontSize: '10px', color: NOTE_TONES[note.tone], fontWeight: note.tone === 'red' ? 600 : 400, marginTop: '3px', lineHeight: 1.3, whiteSpace: 'normal' }}>{note.text}</div>;
+}
+
+// Amber "BT — confirm with HDFC" (Fibe / KreditBee at most banks); hover shows bt.why.
+const CONFIRM_AMBER = { background: '#fef3c7', color: '#92400e' };
+function BtConfirmChip({ note }) {
+  return <div style={{ marginTop: '2px' }} title={note.why}><span style={{ ...pill, ...CONFIRM_AMBER, fontSize: '10px', padding: '1px 8px', cursor: 'help' }}>{note.text}</span></div>;
 }
 
 function ReasonLine({ text }) {

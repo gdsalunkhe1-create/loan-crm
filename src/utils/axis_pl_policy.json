@@ -6,7 +6,7 @@
     "AXISBANK"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v4-2026-11-25",
+  "policy_version": "v5-2026-12-02",
   "sources": {
     "rules": "Gauri's Axis template, 6 Nov 2026 (rate grid photo not received)"
   },
@@ -276,7 +276,9 @@
           "LT FINANCE",
           "LTFIN",
           "LTFS",
-          "L&TFIN"
+          "L&TFIN",
+          "LNTFIN",
+          "LNT FIN"
         ]
       },
       {
@@ -325,6 +327,69 @@
           "SMICC",
           "FULLERTON"
         ]
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ]
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ]
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ]
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ]
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ]
+      },
+      {
+        "name": "Poonawalla Fincorp",
+        "match": [
+          "POONAWALLA",
+          "POONAWALA",
+          "PFL",
+          "POONAFIN"
+        ]
+      },
+      {
+        "name": "Fibe",
+        "match": [
+          "FIBE",
+          "EARLYSALARY",
+          "EARLY SALARY",
+          "SOCIAL WORTH"
+        ],
+        "confirm": true
+      },
+      {
+        "name": "KreditBee",
+        "match": [
+          "KREDITBEE",
+          "KREDIT BEE",
+          "KRAZYBEE",
+          "KRAZY BEE"
+        ],
+        "confirm": true
       }
     ],
     "product_types": [
@@ -388,7 +453,6 @@
           "TSLC",
           "KISSHT",
           "SI CREVA",
-          "FINNABLE",
           "MONEYTAP",
           "BRANCH INTERNATIONAL",
           "PAYRUPIK",
@@ -398,10 +462,6 @@
           "MONEYVIEW",
           "MONEY VIEW",
           "WHIZDM",
-          "FIBE",
-          "EARLYSALARY",
-          "EARLY SALARY",
-          "SOCIAL WORTH",
           "BUDDY LOAN",
           "INDIALENDS",
           "LOANTAP",
@@ -422,8 +482,6 @@
           "SMARTCOIN",
           "RAPIDRUPEE",
           "ZYPE",
-          "KRAZYBEE",
-          "KREDITBEE",
           "PAYSENSE",
           "MONEYONCLICK",
           "PAYSME",
@@ -444,15 +502,97 @@
     "top_up_min_emis": 4,
     "lender_lock_in": [
       {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ],
+        "months": 3
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ],
+        "months": 6
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ],
+        "months": 6
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Yes Bank",
+        "match": [
+          "YES BANK"
+        ],
+        "months": 12
+      },
+      {
         "name": "IndusInd Bank",
         "match": [
           "INDUSIND"
         ],
         "months": 12
+      },
+      {
+        "name": "Bandhan Bank",
+        "match": [
+          "BANDHAN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "IDFC First Bank",
+        "match": [
+          "IDFC"
+        ],
+        "months": 12
       }
     ],
     "note": "PL after 6 EMIs (HDFC NBFC list; Navi the only app lender). OD from Bajaj/Tata/Kotak/ABFL only after EMIs started + 6 paid. Card BT allowed: total ≤ 6× salary, not EMI-converted, not loan on card, no late payment or charges; card BT on 5-year tenure",
-    "top_up_note": "Top-up of own-bank loan after 4 EMIs (Gauri, 23 Nov 2026)"
+    "top_up_note": "Top-up of own-bank loan after 4 EMIs (Gauri, 23 Nov 2026)",
+    "min_outstanding": 50000,
+    "min_outstanding_note": "Loans under ₹50,000 outstanding not taken in BT (Gauri, 2 Dec 2026)",
+    "nbfc_whitelist_note": "Common NBFC BT list (Gauri, 2 Dec 2026): L&T, ABCL, Bajaj, Axis Finance, Hero, Tata Capital, Chola, InCred, Finnable, TVS Credit, Navi, Poonawalla, Fibe, KreditBee",
+    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply"
   },
   "obligations": {
     "credit_card": {
