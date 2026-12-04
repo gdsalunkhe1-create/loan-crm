@@ -26,6 +26,7 @@ import CamCalculator from './CamCalculator'
 import CompanyCategoryChecker from './CompanyCategoryChecker'
 import UnderwritingDesk from './UnderwritingDesk'
 import BankRates from './BankRates'
+import PartnerApplications, { usePartnerBadgeCount, PARTNER_ROLES } from './PartnerApplications'
 import DateInput from '../components/DateInput'
 import DateRangeFilter from './DateRangeFilter'
 import TimeInput from '../components/TimeInput'
@@ -40,7 +41,7 @@ import {
   IconThumbUp, IconCircleCheck, IconRefresh, IconBell,
   IconX, IconAlertTriangle, IconClockHour4, IconBrandWhatsapp,
   IconDownload, IconSearch, IconMail, IconNotes,
-  IconBolt, IconDeviceFloppy, IconMenu2, IconEye, IconHeadset
+  IconBolt, IconDeviceFloppy, IconMenu2, IconEye, IconHeadset, IconUsersGroup
 } from '@tabler/icons-react'
 import { Gauge, FileSearch, Landmark, Calculator, Receipt, ClipboardList, Building2, ShieldCheck, BadgePercent } from 'lucide-react'
 
@@ -5840,11 +5841,13 @@ export default function Dashboard({ session }) {
   // still-unexpired token whose session no longer exists.
   const handleLogout=async()=>{ await supabase.auth.signOut({ scope: 'local' }) }
   const role=(profile?.role||'').toLowerCase().trim()||'agent'
+  // New partner applications + customer enquiries (badge on the Partners nav item).
+  const partnerBadge=usePartnerBadgeCount(!!profile&&PARTNER_ROLES.includes(role),profile?.org_id)
 
   const getIcon=name=>{
     const p={size:18,strokeWidth:1.6}
     const m={dashboard:<IconLayoutDashboard {...p}/>,users:<IconUsers {...p}/>,'phone-call':<IconPhoneCall {...p}/>,checkbox:<IconCheckbox {...p}/>,'chart-bar':<IconChartBar {...p}/>,settings:<IconSettings {...p}/>,adjustments:<IconAdjustments {...p}/>,campaigns:<IconBuildingStore {...p}/>,headset:<IconHeadset {...p}/>,
-      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>}
+      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>,partners:<IconUsersGroup {...p}/>}
     return m[name]||<IconSettings {...p}/>
   }
 
@@ -5858,6 +5861,7 @@ export default function Dashboard({ session }) {
       {id:'campaigns', label:'Campaigns',          icon:'campaigns',  roles:['agent','team_leader','manager','admin']},
       {id:'calls',     label:'Call Logs',          icon:'phone-call', roles:['agent','team_leader','manager','admin']},
       {id:'tasks',     label:'Tasks',              icon:'checkbox',   roles:['agent','team_leader','manager','admin']},
+      {id:'partners',  label:'Partners',           icon:'partners',   roles:PARTNER_ROLES, badge:partnerBadge},
     ]},
     {section:'REPORTS',items:[{id:'reports',label:'Reports',icon:'chart-bar',roles:['team_leader','manager','admin']}]},
     {section:'TOOLS',items:[
@@ -8157,6 +8161,7 @@ export default function Dashboard({ session }) {
                   <div className={'nav-item'+(activePage===item.id?' active':'')} onClick={()=>{ setActivePage(item.id); setSidebarOpen(false) }}>
                     <span className='nav-icon'>{getIcon(item.icon)}</span>
                     <span>{item.label}</span>
+                    {item.badge>0&&<span style={{marginLeft:'auto',background:'#EF4444',color:'white',borderRadius:10,fontSize:10,fontWeight:700,padding:'1px 7px',lineHeight:'16px'}}>{item.badge>99?'99+':item.badge}</span>}
                   </div>
                 </React.Fragment>
               ))}
@@ -8238,6 +8243,7 @@ export default function Dashboard({ session }) {
         {activePage==='company-category'  &&<ErrorBoundary><CompanyCategoryChecker currentUserRole={role}/></ErrorBoundary>}
         {activePage==='underwriting'      &&<ErrorBoundary><UnderwritingDesk userId={profile?.id} orgId={profile?.org_id}/></ErrorBoundary>}
         {activePage==='bank-rates'        &&<ErrorBoundary><BankRates supabase={supabase}/></ErrorBoundary>}
+        {activePage==='partners'&&PARTNER_ROLES.includes(role)&&<ErrorBoundary><PartnerApplications userId={profile?.id} orgId={profile?.org_id} userName={profile?.full_name}/></ErrorBoundary>}
         {activePage==='reports'  &&<ErrorBoundary><Reports   userRole={role} userId={profile?.id}/></ErrorBoundary>}
       </main>
     </div>
