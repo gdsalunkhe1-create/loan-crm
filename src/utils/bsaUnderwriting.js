@@ -292,6 +292,12 @@ export function analyzeFundFlows(taggedIn, ctx = {}) {
     if (isRentPlatform) indicators.push({ text: `${name} is a card-funded rent/payment platform - credits from it are payments someone made on a card`, strength: 'STRONG' });
     const preceded = pays.filter(p => walletLoads.some(L => isAfter(L, p) && daysGap(L, p) <= cfg.payoutWindowDays));
     if (preceded.length) indicators.push({ text: `${preceded.length} credit(s) arrived within ${cfg.payoutWindowDays} day(s) of a wallet payment (A4)`, strength: 'STRONG' });
+    // Money coming OUT of a wallet that was never loaded from this account
+    // was loaded from somewhere else - for large amounts, typically a credit
+    // card (the classic card -> wallet -> bank route). Evidence, not proof.
+    const loadedHere = sum(walletLoads.filter(L => L.wallet === name), t => t.amount);
+    const paidOut = sum(pays, t => t.amount);
+    if (!isRentPlatform && paidOut >= 50000 && paidOut > loadedHere * 1.2) indicators.push({ text: `${fmt(paidOut)} withdrawn from ${name} to this account vs ${fmt(loadedHere)} loaded into it from this account - the wallet was funded from another source (often a credit card)`, strength: 'STRONG' });
     const pm = monthsSpanned(pays);
     if (pm >= 2) indicators.push({ text: `Credits recur across ${pm} months`, strength: 'SUPPORTING' });
     if (pays.filter(t => isRound(t.amount, cfg.roundUnit)).length >= Math.max(2, pays.length / 2)) indicators.push({ text: 'Mostly round amounts', strength: 'SUPPORTING' });
@@ -366,7 +372,7 @@ export function analyzeFundFlows(taggedIn, ctx = {}) {
     return { ind, onward };
   }
 
-  const settlements = credits.filter(t => t.aggregator && !t.is_refund && !t.neutral_manual && !t.genuine_business && !claimed.has(t.txn_id));
+  const settlements = credits.filter(t => t.aggregator && !t.is_refund && !t.is_return && !bounceIds.has(t.txn_id) && !t.neutral_manual && !t.genuine_business && !claimed.has(t.txn_id));
   [...new Set(settlements.map(t => t.aggregator))].forEach(agg => {
     const list = settlements.filter(t => t.aggregator === agg);
     const { ind, onward } = merchantIndicators(list, agg);
@@ -650,7 +656,7 @@ export function analyzeFundFlows(taggedIn, ctx = {}) {
   const ccBillSummary = {};
   ccBills.forEach(t => { const k = t.wallet || (/\bCRED\b/.test((t.description || '').toUpperCase()) ? 'CRED' : t.counterparty || 'CARD ISSUER'); if (!ccBillSummary[k]) ccBillSummary[k] = { channel: k, count: 0, total: 0, last_date: '' }; ccBillSummary[k].count += 1; ccBillSummary[k].total += t.amount; ccBillSummary[k].last_date = t.date; });
   const merchantSummary = {};
-  credits.filter(t => (t.aggregator || t.counterparty_type === 'BUSINESS') && !t.is_refund && !salaryIds.has(t.txn_id)).forEach(t => {
+  credits.filter(t => (t.aggregator || t.counterparty_type === 'BUSINESS') && !t.is_refund && !t.is_return && !bounceIds.has(t.txn_id) && !salaryIds.has(t.txn_id)).forEach(t => {
     const k = t.aggregator || t.counterparty || 'BUSINESS';
     if (!merchantSummary[k]) merchantSummary[k] = { source: k, type: t.aggregator ? 'PAYMENT AGGREGATOR' : `BUSINESS (${t.merchant_category})`, count: 0, total: 0, first_date: t.date, last_date: '' };
     merchantSummary[k].count += 1; merchantSummary[k].total += t.amount; merchantSummary[k].last_date = t.date;
@@ -698,8 +704,18 @@ export function buildEmiLedger(obligations, txns, ctx) {
   const modalDay = ob => { const c = {}; (ob.transactions || []).forEach(t => { const d = parse(t.date); if (d) c[d.getDate()] = (c[d.getDate()] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e ? +e[0] : null; };
   events.forEach(ev => {
     let best = null, bestScore = 1;
+    // A bounce whose own narration names a specific loan/lender/mandate that
+    // has NO recurring obligation (e.g. a first instalment that bounced) is
+    // its own row - never borrowed by another loan on amount alone (real
+    // statement: a Rs.46,500 Cashfree bounce was pinned on Moneyview).
+    const evKey = ctx.groupKeyOf ? ctx.groupKeyOf(ev.desc) : null;
+    const keyed = evKey && active.filter(ob => ob.party === evKey || ob.party.split(' → ').includes(evKey)).sort((a, b) => Math.abs(a.amount - ev.amount) - Math.abs(b.amount - ev.amount))[0];
+    if (keyed) { ev.obligation = keyed; ev.attempt = reversed.find(rd => Math.abs((Number(rd.debit) || 0) - ev.amount) <= 1 && ev.d - rd.d >= 0 && ev.d - rd.d <= 3 * DAY) || null; return; }
+    if (evKey && ctx.lenderOf && (ctx.lenderOf(ev.desc) || /^(LOAN A\/C|.*MANDATE)/.test(evKey))) { ev.obligation = null; ev.key = evKey; ev.attempt = reversed.find(rd => Math.abs((Number(rd.debit) || 0) - ev.amount) <= 1 && ev.d - rd.d >= 0 && ev.d - rd.d <= 3 * DAY) || null; return; }
     active.forEach(ob => {
       let s = 0;
+      // Same grouping key as the obligation itself = certainly this loan.
+      if (ctx.groupKeyOf && ob.party.split(' → ').includes(ctx.groupKeyOf(ev.desc))) s += 5;
       const lender = ctx.lenderOf(ev.desc) || ctx.partyKey(ev.desc);
       if (lender && ob.party && (lender === ob.party || lender.includes(ob.party.split(' ')[0]) || ob.party.includes((lender || '').split(' ')[0] || '#'))) s += 3;
       if (ev.amount && Math.abs(ev.amount - ob.amount) <= tol(ob.amount)) s += 2;
@@ -721,7 +737,7 @@ export function buildEmiLedger(obligations, txns, ctx) {
   groupsByOb.forEach((evs, ob) => {
     evs.sort((a, b) => a.d - b.d);
     const cycles = [];
-    evs.forEach(ev => { const last = cycles[cycles.length - 1]; if (last && ev.d - last.events[last.events.length - 1].d <= 10 * DAY) last.events.push(ev); else cycles.push({ events: [ev] }); });
+    evs.forEach(ev => { const last = cycles[cycles.length - 1]; const prev = last && last.events[last.events.length - 1]; if (prev && ev.d - prev.d <= 10 * DAY && Math.abs(ev.amount - prev.amount) <= 1) last.events.push(ev); else cycles.push({ events: [ev] }); });
     cycles.forEach(cy => {
       const first = cy.events[0], lastEv = cy.events[cy.events.length - 1];
       const emiAmt = ob ? ob.amount : first.amount;
@@ -733,14 +749,14 @@ export function buildEmiLedger(obligations, txns, ctx) {
       let rec = payments.find(p => !usedRecovery.has(p.txn_id) && isLater(p) && p.d - lastEv.d <= 35 * DAY && (Number(p.debit) || 0) >= emiAmt * 0.9);
       if (!rec) {
         rec = T.find(p => !usedRecovery.has(p.txn_id) && (Number(p.debit) || 0) > 0 && !ctx.isCharge(p) && !ctx.isReturn(p) && isLater(p) && p.d - lastEv.d <= 35 * DAY &&
-          Math.abs((Number(p.debit) || 0) - emiAmt) <= tol(emiAmt) && (!ob || (ctx.lenderOf(p.description) === ob.party || ctx.partyKey(p.description) === ob.party)));
+          Math.abs((Number(p.debit) || 0) - emiAmt) <= tol(emiAmt) && (!ob || (ctx.lenderOf(p.description) === ob.party || ctx.partyKey(p.description) === ob.party || (ctx.groupKeyOf && ob.party.split(' → ').includes(ctx.groupKeyOf(p.description))))));
       }
       if (rec) usedRecovery.add(rec.txn_id);
       const charges = chargeLines.filter(c => c.d - first.d >= 0 && c.d - lastEv.d <= 5 * DAY && !cycleOf.has(c.txn_id));
       charges.forEach(c => cycleOf.set(c.txn_id, true));
       const recoveryDays = rec ? Math.round((rec.d - startD) / DAY) : null;
       rows.push({
-        lender: ob ? ob.party : (ctx.lenderOf(first.desc) || ctx.partyKey(first.desc) || 'UNIDENTIFIED'),
+        lender: ob ? ob.party : (first.key || ctx.lenderOf(first.desc) || ctx.partyKey(first.desc) || 'UNIDENTIFIED'),
         loan_type: ob ? ob.loan_type : '',
         emi_amount: round2(emiAmt),
         due_month: monthLabel(startD),
@@ -836,6 +852,9 @@ export function buildEmiLedger(obligations, txns, ctx) {
         if (mRows.some(r => r.final_status === 'BOUNCED - NOT RECOVERED IN STATEMENT')) status = 'BOUNCED';
         else if (mRows.some(r => r.final_status === 'BOUNCED - RECOVERED')) status = 'BOUNCED_RECOVERED';
         else if (mRows.some(r => r.final_status.startsWith('PAID'))) status = 'PAID';
+        // Same loan, different EMI amount that month (EMI revised, or two
+        // amount clusters of one loan account) - the loan WAS paid.
+        else if (rows.some(r => r._ob && r._ob !== ob && r._ob.party === ob.party && monthKey(r._d) === k && (r.final_status.startsWith('PAID') || r.recovery_amount))) status = 'PAID';
         const paid = mRows.find(r => r.final_status.startsWith('PAID') || r.recovery_amount);
         monthly.push({ month: monthLabel(c), status, amount: paid ? (paid.amount_paid || paid.recovery_amount || paid.emi_amount) : 0 });
         c = new Date(c.getFullYear(), c.getMonth() + 1, 1);

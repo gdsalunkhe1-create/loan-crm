@@ -34,7 +34,9 @@ const DICT = {
     // bank name) - no such entry exists today, so no stopword is needed yet.
     'BAJAJ FINANCE','BAJAJ FINSERV','HDB FINANCIAL','TATA CAPITAL','L&T FINANCE','LNT FINANCE','MAHINDRA FINANCE','CHOLAMANDALAM','CHOLA FINANCE','SUNDARAM FINANCE','MUTHOOT FINANCE','IIFL FINANCE','POONAWALLA FINCORP','AU FINANCE','PIRAMAL FINANCE','HERO FINCORP','SBI CARD',
     // 2026-12 (real Axis statement): narration spellings that glue/truncate the lender name.
-    'HEROFINC','AKARA CAPITAL','AKARACAP','VIVIFI','EARLYSALAR','FLEXSALARY'],
+    'HEROFINC','AKARA CAPITAL','AKARACAP','VIVIFI','EARLYSALAR','FLEXSALARY',
+    // 2026-12 (real HDFC statement): Innofin Solutions (Kissht), Moneyview.
+    'INNOFIN','MONEYVIEW','MONEY VIEW'],
   wallets: ['PAYTM WALLET','PHONEPE WALLET','AMAZON PAY','AMAZONPAY','MOBIKWIK','FREECHARGE','OLA MONEY','OLAMONEY','AIRTEL MONEY','JIO MONEY','JIOMONEY','SLICE WALLET'],
   // Apps customers route a credit-card bill payment through rather than
   // paying the bank/card-issuer directly. Distinct category from
@@ -66,7 +68,7 @@ const DICT = {
   // 'EMI' and 'PLA' are deliberately NOT in this list as bare substrings -
   // see EMI_BARE_RE below for why (they collide with "PREMIUM" and
   // "MARKETPLACE" respectively).
-  emiKeywords: ['ACH D', 'ACH DEBIT', 'ACH-DR', 'ACH DR', 'NACH DEBIT', 'NACH TRXN', 'NACH TRANSACTION', 'ECS DEBIT', 'LOAN INSTALLMENT', 'LOAN INSTALMENT', 'INSTALLMENT', 'INSTALMENT', 'PDC', 'STANDING INSTRUCTION', 'SI DEBIT',
+  emiKeywords: ['ACH D', 'ACH DEBIT', 'ACH-DR', 'ACH DR', 'NACH DEBIT', 'NACH TRXN', 'NACH TRANSACTION', 'ECS DEBIT', 'LOAN INSTALLMENT', 'LOAN INSTALMENT', 'INSTALLMENT', 'INSTALMENT', 'STANDING INSTRUCTION', 'SI DEBIT',
     // 'AUTO_CD'/'AUTO CD' catch CMS-style auto-debit narrations
     // ("BAJAJ_AUTO_CD"); 'AD~' catches ICICI's "AD~1AD<LENDER>~<date>~<bank>"
     // standing-instruction format; 'LNPY' is literally in ICICI's own
@@ -304,7 +306,11 @@ const hasBillPaymentApp = desc => has(desc, DICT.billPaymentApps) || (CRED_APP_R
 // Underscore counts as a boundary too: Axis prints its own loan EMIs as
 // "PPR181713740590_EMI_05-04-2026_..." (real statement, 2026-12).
 const EMI_BARE_RE = /(?:^|[^A-Z0-9])(?:EMI|PLA)(?:[^A-Z0-9]|$)/;
-const hasEmiKeyword = desc => has(desc, DICT.emiKeywords) || (up(desc).match(EMI_BARE_RE) || [])[0];
+// 'PDC' (post-dated cheque) only as a whole word - as a substring it matched
+// "TGSPDCL" (Telangana electricity board) and turned power-bill payments
+// into EMIs (real HDFC statement, 2026-12).
+const PDC_RE = /(?:^|[^A-Z0-9])PDC(?:[^A-Z0-9]|$)/;
+const hasEmiKeyword = desc => has(desc, DICT.emiKeywords) || (up(desc).match(EMI_BARE_RE) || [])[0] || (PDC_RE.test(up(desc)) ? 'PDC' : undefined);
 
 // Canonicalizes a lender name across the different narration styles the
 // SAME lender prints under. Beyond the exact DICT.lenders phrase match,
@@ -362,7 +368,7 @@ const rootBoundaryRe = root => new RegExp(`(?:^|[^A-Z])${escapeRe(root)}(?:[^A-Z
 // BRANCH (city-branch narrations) and NAVI ("NAVI MUMBAI", the name Navin) added 2026-12 - the exact-entry match in hasLender() still recognises the real apps.
 const GENERIC_ROOT_STOPWORDS = new Set(['LOAN', 'MONEY', 'SMART', 'TRUE', 'EARLY', 'ZEST', 'LAZY', 'AVAIL', 'STASH', 'AMAZON', 'BHARAT', 'TATA', 'MAHINDRA', 'BRANCH', 'NAVI']);
 const LENDER_ROOTS = DICT.lenders.map(l => ({ full: l, root: l.split(/\s+/)[0] })).filter(r => r.root.length >= 4 && !GENERIC_ROOT_STOPWORDS.has(r.root));
-const LENDER_CANONICAL = { HEROFINC: 'HERO FINCORP', AKARACAP: 'AKARA CAPITAL', VIVIFI: 'VIVIFI (FLEXSALARY)', FLEXSALARY: 'VIVIFI (FLEXSALARY)', EARLYSALAR: 'EARLYSALARY (FIBE)', EARLYSALARY: 'EARLYSALARY (FIBE)', 'EARLY SALARY': 'EARLYSALARY (FIBE)', FIBE: 'EARLYSALARY (FIBE)' };
+const LENDER_CANONICAL = { HEROFINC: 'HERO FINCORP', AKARACAP: 'AKARA CAPITAL', VIVIFI: 'VIVIFI (FLEXSALARY)', FLEXSALARY: 'VIVIFI (FLEXSALARY)', EARLYSALAR: 'EARLYSALARY (FIBE)', INNOFIN: 'INNOFIN SOLUTIONS (KISSHT)', 'MONEY VIEW': 'MONEYVIEW', EARLYSALARY: 'EARLYSALARY (FIBE)', 'EARLY SALARY': 'EARLYSALARY (FIBE)', FIBE: 'EARLYSALARY (FIBE)' };
 function detectLenderName(desc) {
   const known = hasLender(desc);
   if (known) return LENDER_CANONICAL[known] || known;
@@ -621,6 +627,7 @@ function detectCashWithdrawalSummary(txns) {
 }
 
 export function runBehaviourDetectors(txns, accountHolder = '') {
+  markNarrationReversals(txns);
   const holderTokens = up(accountHolder).split(/\s+/).filter(w => w.length > 2);
   const stock = txns.filter(t => isBrokerTxn(t.description));
   const stockSubRollup = {};
@@ -635,7 +642,7 @@ export function runBehaviourDetectors(txns, accountHolder = '') {
   const stock_market_activity = { detected: stock.length > 0, transaction_count: stock.length, total_invested: stock.reduce((s, t) => s + num(t.debit), 0), total_withdrawn: stock.reduce((s, t) => s + num(t.credit), 0), brokers_seen: [...new Set(stock.map(t => brokerLabel(t.description)))], sub_type_summary: Object.values(stockSubRollup).map(r => ({ ...r, total_amount: round2(r.total_amount) })), transactions: stockTransactions };
   const rot = txns.filter(t => num(t.credit) > 0 && has(t.description, DICT.posAggregators));
   const cc_card_rotation = { detected: rot.length > 0, transaction_count: rot.length, total_amount: rot.reduce((s, t) => s + num(t.credit), 0), transactions: rot.map(t => ({ vendor: has(t.description, DICT.posAggregators), date: t.date, amount: num(t.credit), description: t.description })) };
-  const returns = txns.filter(t => has(t.description, DICT.returnWords) && !has(t.description, DICT.chargeWords));
+  const returns = txns.filter(t => (has(t.description, DICT.returnWords) && !has(t.description, DICT.chargeWords)) || isReversalCredit(t));
   const charges = txns.filter(t => has(t.description, DICT.chargeWords));
   const usedCharge = new Set();
   // balance_before/balance_after - the account balance immediately
@@ -651,7 +658,7 @@ export function runBehaviourDetectors(txns, accountHolder = '') {
     let match = null; charges.forEach((c, i) => { if (!usedCharge.has(i) && daysBetween(r.date, c.date) <= 3 && !match) { match = c; usedCharge.add(i); } });
     const idx = txns.indexOf(r);
     const prevTxn = idx > 0 ? txns[idx - 1] : null;
-    return { party: partyKey(r.description) || 'UNKNOWN', return_type: up(r.description).includes('NACH') ? 'NACH' : up(r.description).includes('ECS') ? 'ECS' : (up(r.description).includes('CHQ') || up(r.description).includes('CHEQUE')) ? 'CHEQUE' : 'AUTO_DEBIT', return_date: r.date, return_amount: num(r.debit) || num(r.credit), balance_before: prevTxn ? num(prevTxn.balance) : null, balance_after: num(r.balance), charge_date: match ? match.date : '', charge_amount: match ? num(match.debit) : 0, charge_description: match ? match.description : '' };
+    return { party: (isReversalCredit(r) && detectLenderName(r.description)) || partyKey(r.description) || 'UNKNOWN', return_type: isReversalCredit(r) ? 'AUTO_DEBIT_REVERSED' : up(r.description).includes('NACH') ? 'NACH' : up(r.description).includes('ECS') ? 'ECS' : (up(r.description).includes('CHQ') || up(r.description).includes('CHEQUE')) ? 'CHEQUE' : 'AUTO_DEBIT', return_date: r.date, return_amount: num(r.debit) || num(r.credit), balance_before: prevTxn ? num(prevTxn.balance) : null, balance_after: num(r.balance), charge_date: match ? match.date : '', charge_amount: match ? num(match.debit) : 0, charge_description: match ? match.description : '' };
   });
   charges.forEach((c, i) => { if (!usedCharge.has(i)) ecs_returns.push({ party: 'UNMATCHED', return_type: 'AUTO_DEBIT', return_date: '', return_amount: 0, balance_before: null, balance_after: num(c.balance), charge_date: c.date, charge_amount: num(c.debit), charge_description: c.description }); });
   // Rs.1,000 floor: lender-named credits of a few hundred rupees are NCD/bond
@@ -722,6 +729,7 @@ export function runBehaviourDetectors(txns, accountHolder = '') {
   const irregular_credits = txns.filter(t => {
     if (num(t.credit) <= 0) return false;
     if (salaryCreditSet.has(t)) return false;
+    if (isReversalCredit(t)) return false;
     if (isBrokerTxn(t.description)) return false;
     if (isMutualFundTxn(t.description)) return false;
     if (has(t.description, DICT.wallets)) return false;
@@ -908,6 +916,7 @@ function detectSalary(txns, holderTokens) {
   const credits = txns.filter(t => {
     if (num(t.credit) <= 0) return false;
     if (t.manual_category) return t.manual_category === 'SALARY';
+    if (isReversalCredit(t)) return false;
     if (isBrokerTxn(t.description) || isMutualFundTxn(t.description) || has(t.description, DICT.wallets) || hasLender(t.description) || isSelfTransferTxn(t.description)) return false;
     const tag = tagTransaction(t, holderTokens);
     if (tag.aggregator || tag.payout_platform || tag.is_refund || tag.trading_sub || tag.is_self) return false;
@@ -984,6 +993,7 @@ function detectSecondaryIncome(txns, holderTokens, primaryKey) {
     // check untouched.
     if (holderTokens.some(tok => key.includes(tok))) return;
     if (t.manual_category && !['OTHER_INCOME', 'BUSINESS_RECEIPT'].includes(t.manual_category)) return;
+    if (isReversalCredit(t)) return;
     if (!t.manual_category) {
       if (hasLender(t.description) || has(t.description, DICT.wallets) || isBrokerTxn(t.description) || isMutualFundTxn(t.description) || isSelfTransferTxn(t.description)) return;
       const tag = tagTransaction(t, holderTokens);
@@ -1083,13 +1093,21 @@ function clusterByAmount(list) {
 // statement: Digio Rs.21,688 and EarlySalary-via-Razorpay Rs.28,659, 8
 // months each, both missed). The originator name between "ACH-DR-" and the
 // next "-" is stable, so it is the grouping key.
-const ACH_ORIGINATOR_RE = /\b(?:N?ACH)[\s-]*D(?:R|EBIT)?[\s-]+([A-Z][A-Z0-9 .&]*?[A-Z])\s*-/;
+const ACH_ORIGINATOR_RE = /\b(?:N?ACH)[\s-]*D(?:R|EBIT)?[\s-]+([A-Z0-9][A-Z0-9 .&]*?[A-Z0-9])\s*-/;
 const ACH_ORIGINATOR_LABEL = { DIGIOPRESENTMENT: 'DIGIO MANDATE (LENDER NOT NAMED)', RAZORPAYSOFTWAREPRIV: 'RAZORPAY MANDATE', 'CASHFREE PAYMENTS IN': 'CASHFREE MANDATE (LENDER NOT NAMED)' };
 function achOriginator(desc) {
   const m = up(desc).match(ACH_ORIGINATOR_RE);
   if (!m) return null;
   const name = m[1].replace(/\s+/g, ' ').trim();
+  if (/^[A-Z]{0,5}\d{6,}$/.test(name)) return `LOAN A/C ${name}`; // "PLA14610740501" / "191764719" = a loan account number
   return ACH_ORIGINATOR_LABEL[name] || name;
+}
+// The single grouping key for an EMI debit (and for matching a bounce /
+// reversal line back to its loan): canonical lender name, else NACH
+// originator, else HDFC "EMI <loan no> CHQ" loan number, else partyKey.
+export function emiGroupKey(desc) {
+  const hdfcLoan = (up(desc).match(/^EMI\s+(\d{6,})\s+CHQ/) || [])[1];
+  return detectLenderName(desc) || achOriginator(desc) || (hdfcLoan ? `LOAN A/C ${hdfcLoan}` : null) || partyKey(desc) || 'EMI';
 }
 
 // Single EMI-candidate gate (2026-12), shared by detectEmiObligations and
@@ -1106,7 +1124,9 @@ function achOriginator(desc) {
 // category always disqualifies.
 function isEmiCandidate(t) {
   if (t.manual_category) return t.manual_category === 'LOAN_EMI';
-  if (num(t.debit) <= 0) return false;
+  // Under Rs.100 = mandate-verification / penny debits (Rs.1, Rs.2, Rs.12),
+  // never an instalment.
+  if (num(t.debit) < 100) return false;
   const d = t.description;
   if (isBrokerTxn(d) || isMutualFundTxn(d) || IPO_RE.test(up(d))) return false;
   if (has(d, DICT.returnWords) || has(d, DICT.chargeWords)) return false;
@@ -1117,10 +1137,35 @@ function isEmiCandidate(t) {
   return true;
 }
 
+// HDFC (and others) print a failed auto-debit as the debit followed by a
+// credit of the SAME amount with the SAME narration - no RETURN/BOUNCE
+// wording at all; only the balance dipping negative and the later "ACH
+// DEBIT RETURN CHARGES" lines give it away. (Real HDFC statement 2026-12:
+// 5 bounced EMIs across 4 lenders were invisible.) Marks each such credit
+// with reversal_of = <debit txn_id>; idempotent.
+const normNarr = d => up(d).replace(/[^A-Z0-9]/g, '');
+export function markNarrationReversals(txns) {
+  ensureTxnIds(txns);
+  const used = new Set();
+  txns.forEach((d, i) => {
+    if (num(d.debit) <= 0 || d.manual_category) return;
+    for (let j = i + 1; j < Math.min(txns.length, i + 6); j++) {
+      const c = txns[j];
+      if (used.has(c) || num(c.credit) <= 0) continue;
+      if (Math.abs(num(c.credit) - num(d.debit)) <= 0.01 && normNarr(c.description) === normNarr(d.description) && daysBetween(d.date, c.date) <= 3) {
+        c.reversal_of = d.txn_id; d.reversed_by = c.txn_id; used.add(c); break;
+      }
+    }
+  });
+  return txns;
+}
+const isReversalCredit = t => num(t.credit) > 0 && t.reversal_of !== undefined && t.reversal_of !== null;
+
 // Debits reversed by a return credit: an EMI-like debit followed within 3
 // days by a CREDIT of the same amount (+/- Rs.1) whose narration carries a
-// return/reversal word. The pair nets to zero - the EMI was never actually
-// paid. Returns a Set of the reversed DEBIT objects.
+// return/reversal word, or that is an identical-narration reversal (see
+// markNarrationReversals). The pair nets to zero - the EMI was never
+// actually paid. Returns a Set of the reversed DEBIT objects.
 function findReversedDebits(txns) {
   const out = new Set();
   const used = new Set();
@@ -1128,7 +1173,7 @@ function findReversedDebits(txns) {
     if (num(d.debit) <= 0) return;
     const desc = d.description || '';
     if (!(hasEmiKeyword(desc) || hasLender(desc))) return;
-    const rev = txns.find(c => !used.has(c) && num(c.credit) > 0 && Math.abs(num(c.credit) - num(d.debit)) <= 1 && (has(c.description, DICT.returnWords) || REFUND_RE.test(up(c.description))) && (parseDateFlexible(c.date) - parseDateFlexible(d.date)) >= 0 && daysBetween(d.date, c.date) <= 3);
+    const rev = txns.find(c => !used.has(c) && num(c.credit) > 0 && Math.abs(num(c.credit) - num(d.debit)) <= 1 && (c.reversal_of === d.txn_id || has(c.description, DICT.returnWords) || REFUND_RE.test(up(c.description))) && (parseDateFlexible(c.date) - parseDateFlexible(d.date)) >= 0 && daysBetween(d.date, c.date) <= 3);
     if (rev) { out.add(d); used.add(rev); }
   });
   return out;
@@ -1161,7 +1206,10 @@ function detectEmiObligations(txns) {
     // free-text party parser for EMI-labeled debits with no recognized
     // lender name (e.g. bank ACH-DR auto-debits).
     const lenderMatch = detectLenderName(t.description);
-    const k = lenderMatch || achOriginator(t.description) || partyKey(t.description) || 'EMI';
+    // HDFC's own loans print "EMI 165624616 CHQ S165624616..." - the loan
+    // number identifies the loan (partyKey alone lumped every HDFC loan
+    // into one "EMI CHQ" group).
+    const k = lenderMatch ? (LENDER_CANONICAL[lenderMatch] || lenderMatch) : emiGroupKey(t.description);
     if (!groups[k]) groups[k] = [];
     groups[k].push(t);
   });
@@ -1187,6 +1235,26 @@ function detectEmiObligations(txns) {
       obligations.push({ party, amount: median, type: has(clusterList[0].description, ['NACH']) ? 'NACH' : has(clusterList[0].description, ['ECS']) ? 'ECS' : 'EMI', loan_type: classifyLoanType(party, clusterList[0].description), first_seen: dates[0] || '', last_seen: dates[dates.length - 1] || '', count: clusterList.length, transactions: clusterList.map(t => ({ date: t.date, amount: num(t.debit), txn_id: t.txn_id, description: t.description, balance: t.balance })) });
     });
   });
+  // Mandate change: the same loan re-registered under a new mandate/loan
+  // reference shows up as two obligations of the identical amount, one
+  // ending as the other begins (real HDFC statement: PLA14610740501
+  // Rs.3,707 Jun-Sep, then "191764719" Rs.3,707 Oct-Nov). Counting both
+  // double-counts the EMI and flags the old one as "missed". Merged when the
+  // amounts match to the rupee and the second starts within 45 days of the
+  // first ending, with no overlap.
+  for (let i = 0; i < obligations.length; i++) {
+    for (let j = 0; j < obligations.length; j++) {
+      const a = obligations[i], b = obligations[j];
+      if (i === j || !a || !b || a.merged || b.merged || Math.abs(a.amount - b.amount) > 1) continue;
+      const aEnd = parseDateFlexible(a.last_seen), bStart = parseDateFlexible(b.first_seen);
+      if (!aEnd || !bStart || bStart <= aEnd || (bStart - aEnd) / 86400000 > 45) continue;
+      a.transactions = [...a.transactions, ...b.transactions];
+      a.count += b.count; a.last_seen = b.last_seen;
+      a.party = `${a.party} → ${b.party}`; a.mandate_changed = true;
+      b.merged = true;
+    }
+  }
+  for (let i = obligations.length - 1; i >= 0; i--) if (obligations[i].merged) obligations.splice(i, 1);
   // Probable bounce / penal-charge clusters. Lenders collect bounce charges
   // through the SAME mandate as the EMI, so they print under the lender's
   // name and pass every EMI gate. Bajaj Finance's standard bounce charge is
@@ -1207,7 +1275,15 @@ function detectEmiObligations(txns) {
   obligations.forEach(ob => {
     if (ob.count !== 1 || !periodEndD) return;
     const d = parseDateFlexible(ob.last_seen);
-    if (d && (periodEndD - d) / 86400000 > 45) {
+    // Recent single payments are kept only as a genuinely NEW loan: not when
+    // the same lender already has a recurring EMI (then it's a foreclosure /
+    // part-payment - real statement: a one-off Rs.50,000 Moneyview payment
+    // next to a Rs.5,611 Moneyview EMI), and not under Rs.1,000 (fees).
+    const sameLenderRecurring = obligations.some(o => o !== ob && o.party === ob.party && o.count >= 2);
+    // A single successful payment that follows a bounced attempt of the
+    // same amount is that instalment's RECOVERY, not a one-off.
+    const recoversBounce = [...reversed].some(r => Math.abs(num(r.debit) - ob.amount) <= 1 && emiGroupKey(r.description) === ob.party);
+    if (!recoversBounce && d && ((periodEndD - d) / 86400000 > 45 || sameLenderRecurring || ob.amount < 1000)) {
       ob.one_time_repayment = true;
       ob.charge_note = `Single payment of Rs.${ob.amount.toLocaleString('en-IN')} on ${ob.last_seen} with no repeat - treated as a one-time repayment / loan closure, not a monthly EMI (verify).`;
     }
@@ -1506,10 +1582,11 @@ export function computeCreditAssessment(transactions, fullText, detectors, accou
   const foir_estimate = estimated_monthly_income > 0 ? Math.round((total_emi_burden / estimated_monthly_income) * 100) : 0;
   const emi_date_drift_raw = detectEmiDateDrift(activeObligations, transactions);
   const reversedSet = findReversedDebits(transactions);
-  const isReturnLine = t => has(t.description, DICT.returnWords) && !has(t.description, DICT.chargeWords);
+  markNarrationReversals(transactions);
+  const isReturnLine = t => (has(t.description, DICT.returnWords) && !has(t.description, DICT.chargeWords)) || isReversalCredit(t);
   const isChargeLine = t => !!has(t.description, DICT.chargeWords) && num(t.debit) > 0;
   const emi_ledger = buildEmiLedger(emi_obligations, transactions, {
-    isReturn: isReturnLine, isCharge: isChargeLine, lenderOf: d => detectLenderName(d), partyKey,
+    isReturn: isReturnLine, isCharge: isChargeLine, lenderOf: d => detectLenderName(d), partyKey, groupKeyOf: emiGroupKey,
     reversedIds: new Set([...reversedSet].map(t => t.txn_id)), driftFindings: emi_date_drift_raw, parseDate: parseDateFlexible,
   });
   const emi_payment_grid = emi_ledger.grid;
@@ -1744,6 +1821,16 @@ export function linesToTransactions(lines, defaultYear = '', mergeStrategy = 'TR
   // after the last real row), not a keyword list to maintain - the same
   // root problem class as the S.No. leak above, just at the other end of
   // the document.
+  // HDFC prints the true opening balance only in the end-of-statement
+  // summary ("Opening Balance  Dr Count  Cr Count ..." header, values on
+  // the next line). Used to seed the first row (verified the same way).
+  let summaryOpening = null;
+  lines.forEach((raw, i) => {
+    if (summaryOpening === null && /OPENING\s+BALANCE/i.test(raw) && /DR\s*COUNT|DEBITS/i.test(raw) && lines[i + 1]) {
+      const m = lines[i + 1].match(AMT);
+      if (m) summaryOpening = toNum(m[0]);
+    }
+  });
   let lastTxnLineIndex = -1;
   lines.forEach((raw, i) => {
     const cleaned = raw.replace(STYLE_TAG_RE, ' ').replace(/\s+/g, ' ').trim();
@@ -1798,10 +1885,22 @@ export function linesToTransactions(lines, defaultYear = '', mergeStrategy = 'TR
       }
       continue;
     }
-    const nums = amounts.map(toNum).filter(n => n > 0);
-    if (!nums.length) { heldLine = null; pending = ''; trailingTarget = null; continue; }
+    // The LAST amount on a row is the running balance - it can legitimately
+    // be 0.00 or negative (overdrawn by a failed debit). Two real HDFC bugs
+    // (2026-12): (a) "0.00" was filtered out as "not an amount", so the
+    // previous number on the row was taken as the balance; (b) the minus
+    // sign in "-4,277.53" was never read, so an overdrawn balance became
+    // positive and the debit/credit amounts derived from the balance
+    // change came out wrong (a Rs.4,358.18 bounced EMI read as Rs.4,196.88).
+    const lastAmt = amounts[amounts.length - 1];
+    const lastIdx = line.lastIndexOf(lastAmt);
+    const balNeg = lastIdx > 0 && /-\s*$/.test(line.slice(Math.max(0, lastIdx - 2), lastIdx));
+    const balVal = toNum(lastAmt) * (balNeg ? -1 : 1);
+    const nums = [...amounts.slice(0, -1).map(toNum).filter(n => n > 0), balVal];
+    if (nums.length === 1 && balVal <= 0) { heldLine = null; pending = ''; trailingTarget = null; continue; }
     if (mergeStrategy !== 'TRAILING_ONLY' && heldLine !== null) { pending = pending ? pending + ' ' + heldLine : heldLine; heldLine = null; }
     const balance = nums[nums.length - 1]; let debit = 0, credit = 0, amount = 0, isFirst = false;
+    if (prevBal === null && seededOpening === null && summaryOpening !== null) seededOpening = summaryOpening;
     if (prevBal === null && seededOpening !== null) {
       const delta = Math.abs(round2(balance - seededOpening));
       if (nums.slice(0, -1).some(n => Math.abs(n - delta) < 0.01)) prevBal = seededOpening;
@@ -1812,7 +1911,11 @@ export function linesToTransactions(lines, defaultYear = '', mergeStrategy = 'TR
     prevBal = balance;
     const fullLine = pending ? pending + ' ' + line : line;
     pending = ''; trailingTarget = null; trailingCount = 0;
-    let desc = fullLine.replace(dm[0], ' '); amounts.forEach(a => { desc = desc.replace(a, ' '); });
+    let desc = fullLine.replace(dm[0], ' ');
+    // Remove the overdrawn balance together with its minus sign, so the
+    // narration of a failed debit stays identical to its reversal's.
+    if (balNeg) { const bi = desc.lastIndexOf(lastAmt); if (bi >= 0) desc = desc.slice(0, bi).replace(/-\s*$/, '') + ' ' + desc.slice(bi + lastAmt.length); }
+    amounts.forEach(a => { desc = desc.replace(a, ' '); });
     desc = desc.replace(/\s+/g, ' ').trim();
     // Axis prints an "Init. Br" branch code (e.g. "008", "245") as the last
     // column - not part of the narration.
@@ -1900,7 +2003,7 @@ const stripVpa = u => u.replace(VPA_HANDLE_RE, ' ');
 // payer's/payee's UPI app ("PAYMENT FROM PHONEPE") or a merchant purchase
 // routed through the brand's gateway - listed for visibility, never used
 // alone as wallet-loading evidence.
-const WALLET_LOAD_WORDS_RE = /ADD\s*MONEY|\bWALLET\b|TOP\s*-?\s*UP|TOPUP|LOAD\s*MONEY|WALLET\s*LOAD/;
+const WALLET_LOAD_WORDS_RE = /ADD\s*MONEY|\bWALLET\b|TOP\s*-?\s*UP|TOPUP|LOAD\s*MONEY|WALLET\s*LOAD|WALLET\s*WITHDRAW/;
 const WALLET_ENTITIES = [
   { name: 'MOBIKWIK', strong: /MOBIKWIK|ONE\s*MOBIKWIK/ },
   { name: 'FREECHARGE', strong: /FREECHARGE/ },
@@ -1914,7 +2017,7 @@ const WALLET_ENTITIES = [
   { name: 'PAYZAPP', strong: /PAYZAPP/ },
   { name: 'AMAZON PAY', strong: /AMAZON\s*PAY\s*(?:WALLET|BALANCE|ADD\s*MONEY)|ADD\s*MONEY.*AMAZON/, weak: /AMAZON\s*PAY(?!\s*LATER)|AMAZONPAY|\bAPAY\b/ },
   { name: 'PAYTM', strong: /PAYTM\s*WALLET|PAYTMWALLET|\bONE\s*97\b|ONE97|PAYTM\s*ADD\s*MONEY/, weak: /PAYTM(?!\s*(?:PAYMENTS?\s*SERVICES?|PAYMENT\s*GATEWAY|PG\b|MONEY|FIRST\s*GAMES|POS|QR|MALL))/ },
-  { name: 'PHONEPE', strong: /PHONE\s*PE\s*(?:WALLET|PRIVATE|PVT)/, weak: /PHONE\s*PE(?!\s*(?:PG\b|PAYMENT\s*GATEWAY|MERCHANT))/ },
+  { name: 'PHONEPE', strong: /PHONE\s*PE\s*(?:WALLET|PRIVATE|PVT)|PPE\s*WALLET|PHONEPE\s*WD\b/, weak: /PHONE\s*PE(?!\s*(?:PG\b|PAYMENT\s*GATEWAY|MERCHANT))/ },
 ];
 // Card-funded rent / education / tax payment platforms. A CREDIT from one
 // of these is money a cardholder paid on a card landing in a bank account -
@@ -1924,7 +2027,9 @@ const PAYOUT_PLATFORM_RE = /NOBROKER|RED\s*GIRAFFE|REDGIRAFFE|HOUSING\.?\s*COM|H
 // Credit-card bill payment signal. CRED is overwhelmingly a card-bill app;
 // MobiKwik/Freecharge/Amazon Pay only count as a CARD BILL when the
 // narration says so explicitly (otherwise they are wallet top-ups).
-const CC_BILL_RE = /\bCRED\b|CREDIT\s*CARD|CREDITCARD|\bCC\s*(?:BILL|PAYMENT|PAY|DUES?)\b|CARD\s*(?:BILL|DUES?)\b|CCBILL|\bBBPS\b.*CARD|\bPAVC\b|SBI\s*CARD|SBICARD|\bAMEX\b|AMERICAN\s*EXPRESS|\bONECARD\b|\bCCPAY/;
+// "IB BILLPAY DR-HDFC5X-653029XXXXXX5131" = HDFC net-banking credit-card bill
+// payment (masked card number) - real HDFC statement, 2026-12.
+const CC_BILL_RE = /\bCRED\b|BILLPAY\b.*X{4,}\d{3,4}|CREDIT\s*CARD|CREDITCARD|\bCC\s*(?:BILL|PAYMENT|PAY|DUES?)\b|CARD\s*(?:BILL|DUES?)\b|CCBILL|\bBBPS\b.*CARD|\bPAVC\b|SBI\s*CARD|SBICARD|\bAMEX\b|AMERICAN\s*EXPRESS|\bONECARD\b|\bCCPAY/;
 // A CRED debit that explicitly says rent/education/tax is a payment made
 // through CRED, not a card bill.
 const CRED_NON_BILL_RE = /RENT|EDUCATION|SCHOOL\s*FEE|TAX|MAINTENANCE|DEPOSIT/;
@@ -1939,7 +2044,7 @@ const AGGREGATOR_ENTITIES = [
   ['JUSPAY', /JUSPAY/], ['INSTAMOJO', /INSTAMOJO/], ['ZAAKPAY', /ZAAKPAY/], ['GETEPAY', /GETEPAY/], ['PAYGLOCAL', /PAYGLOCAL/], ['ATOM', /ATOM\s*TECH/],
   ['POS / MERCHANT SETTLEMENT', /POS\s*SETTLEMENT|MERCHANT\s*SETTLEMENT|CARD\s*SETTLEMENT|\bMSF\b|CASH\s*@\s*POS|CC\s*FUNDING/],
 ];
-const REFUND_RE = /\b(?:REFUND|RFND|REVERSAL|REVERSED|REV|CASHBACK|CASH\s*BACK|CHARGEBACK|CHARGE\s*BACK)\b/;
+const REFUND_RE = /\b(?:REFUND|RFND|REVERSAL|REVERSED|REV|CASHBACK|CASH\s*BACK|CHARGEBACK|CHARGE\s*BACK)\b|INCENTIVE|CASHBACK|REWARD/;
 // Merchant/business category from counterparty-name tokens (B: merchant
 // categories to examine). Order matters - first hit wins.
 const MERCHANT_CATEGORY_RULES = [
@@ -2001,7 +2106,7 @@ export function tagTransaction(t, holderTokens = []) {
   const aggregatorHit = dir === 'CR' ? AGGREGATOR_ENTITIES.find(([, re]) => re.test(uNoVpa)) : null;
   const aggregator = aggregatorHit ? aggregatorHit[0] : null;
   const is_refund = REFUND_RE.test(u) && !has(u, DICT.returnWords);
-  const is_return = has(u, DICT.returnWords) && !has(u, DICT.chargeWords);
+  const is_return = (has(u, DICT.returnWords) && !has(u, DICT.chargeWords)) || isReversalCredit(t);
   const is_charge = !!has(u, DICT.chargeWords);
   const broker = isBrokerTxn(desc) ? brokerLabel(desc) : null;
   const is_mf = isMutualFundTxn(desc);

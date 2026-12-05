@@ -507,3 +507,58 @@ describe('Real Axis statement bugs (2026-12)', () => {
     expect(r.small_loan_disbursals.disbursal_count).toBe(0);
   });
 });
+
+// Synthetic reproductions of bugs found on a real HDFC Bank statement (2026-12).
+describe('Real HDFC statement bugs (2026-12)', () => {
+  test('negative ("-4,277.53") and zero ("0.00") running balances are read correctly', () => {
+    const tx = linesToTransactions([
+      '01/09/26 UPI-SHOP 0000214568057095 01/09/26 28.00 80.65',
+      '01/09/26 ACH D- INNOFIN SOLUTIONS PR-D6YJBS63GZTT 0000003260962849 01/09/26 4,358.18 -4,277.53',
+      '01/09/26 ACH D- INNOFIN SOLUTIONS PR-D6YJBS63GZTT 0000003260962849 01/09/26 4,358.18 80.65',
+      '06/09/26 ACH DEBIT RETURN CHARGES 050926-EPR27249 EPR2724919557651 06/09/26 80.65 0.00',
+    ], '', 'TRAILING_ONLY');
+    expect(tx[1].debit).toBe(4358.18);
+    expect(tx[1].balance).toBe(-4277.53);
+    expect(tx[1].description).not.toMatch(/-\s*$/);
+    expect(tx[2].credit).toBe(4358.18);
+    expect(tx[3].balance).toBe(0);
+    expect(tx[3].debit).toBe(80.65);
+  });
+
+  test('HDFC end-of-statement summary opening balance seeds the first row', () => {
+    const tx = linesToTransactions(['01/06/26 UPI-AUTOPAY-SAFE 0000615267785264 01/06/26 540.00 79,449.38', 'Opening Balance Dr Count Cr Count Debits Credits Closing Bal', '79,989.38 1 0 540.00 0.00 79,449.38'], '', 'TRAILING_ONLY');
+    expect(tx[0].debit).toBe(540);
+  });
+
+  const hdfc = () => statement([
+    ['07/06/2026', 'EMI 165624616 CHQ S1656246160081 0626165', 33012], ['07/07/2026', 'EMI 165624616 CHQ S1656246160091 0726165', 33012],
+    ['07/08/2026', 'EMI 165624616 CHQ S1656246160101 0826165', 33012], ['07/08/2026', 'EMI 165624616 CHQ S1656246160101 0826165', 0, 33012],
+    ['08/08/2026', 'EMI 165624616 CHQ S1656246160101 0826165-4', 33012], ['09/08/2026', 'ACH DEBIT RETURN CHARGES 070826-EPR27239', 590],
+    ['07/09/2026', 'EMI 165624616 CHQ S1656246160111 0926165', 33012],
+    ['17/06/2026', 'UPI-TGSPDCL-TGSPDCLONLINE@YBL-YESB0YBLUP', 2023], ['18/07/2026', 'UPI-TGSPDCL-TGSPDCLONLINE@YBL-YESB0YBLUP', 2697],
+  ].sort((a, b) => a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join(''))), 20000);
+
+  test('a debit followed by an identical-narration credit is a bounce; next-day re-debit is its recovery, with the charge attached', () => {
+    const r = analyze(hdfc());
+    const b = r.emi_ledger.rows.find(x => x.bounce_type === 'CONFIRMED');
+    expect(b.lender).toBe('LOAN A/C 165624616');
+    expect(b.failed_debit).toBe('07/08/2026');
+    expect(b.recovery_date).toBe('08/08/2026');
+    expect(b.days_to_recover).toBe(1);
+    expect(b.bounce_charges).toBe(590);
+    expect(r.emi_ledger.summary.confirmed_bounce_events).toBe(1);
+    expect(r.emi_obligations.find(o => o.party === 'LOAN A/C 165624616').amount).toBe(33012);
+    expect(r.emi_payment_grid[0].monthly_grid.map(g => g.status)).toEqual(['PAID', 'PAID', 'BOUNCED_RECOVERED', 'PAID']);
+    expect(r.all_transactions.find(t => t.credit === 33012).primary_category).toBe('BOUNCE_RETURN');
+  });
+
+  test('TGSPDCL electricity bills are not EMIs (PDC substring)', () => {
+    const r = analyze(hdfc());
+    expect(r.emi_obligations.find(o => /TGSPDCL/.test(o.party))).toBeUndefined();
+  });
+
+  test('IB BILLPAY to a masked card number is a credit-card bill payment', () => {
+    const [t] = buildAllTransactions([{ date: '07/08/2026', description: 'IB BILLPAY DR-HDFC5X-653029XXXXXX5131', debit: 40000, credit: 0, balance: 1 }]);
+    expect(t.category).toBe('CREDIT_CARD_BILL_PAYMENT');
+  });
+});
