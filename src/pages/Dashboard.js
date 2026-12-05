@@ -26,6 +26,7 @@ import CamCalculator from './CamCalculator'
 import CompanyCategoryChecker from './CompanyCategoryChecker'
 import UnderwritingDesk from './UnderwritingDesk'
 import BankRates from './BankRates'
+import MIS from './MIS'
 import PartnerApplications, { usePartnerBadgeCount, PARTNER_ROLES } from './PartnerApplications'
 import DateInput from '../components/DateInput'
 import DateRangeFilter from './DateRangeFilter'
@@ -43,7 +44,7 @@ import {
   IconDownload, IconSearch, IconMail, IconNotes,
   IconBolt, IconDeviceFloppy, IconMenu2, IconEye, IconHeadset, IconUsersGroup
 } from '@tabler/icons-react'
-import { Gauge, FileSearch, Landmark, Calculator, Receipt, ClipboardList, Building2, ShieldCheck, BadgePercent } from 'lucide-react'
+import { Gauge, FileSearch, Landmark, Calculator, Receipt, ClipboardList, Building2, ShieldCheck, BadgePercent, FileSpreadsheet } from 'lucide-react'
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -5915,7 +5916,7 @@ export default function Dashboard({ session }) {
   const getIcon=name=>{
     const p={size:18,strokeWidth:1.6}
     const m={dashboard:<IconLayoutDashboard {...p}/>,users:<IconUsers {...p}/>,'phone-call':<IconPhoneCall {...p}/>,checkbox:<IconCheckbox {...p}/>,'chart-bar':<IconChartBar {...p}/>,settings:<IconSettings {...p}/>,adjustments:<IconAdjustments {...p}/>,campaigns:<IconBuildingStore {...p}/>,headset:<IconHeadset {...p}/>,
-      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>,partners:<IconUsersGroup {...p}/>}
+      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>,mis:<FileSpreadsheet {...p}/>,partners:<IconUsersGroup {...p}/>}
     return m[name]||<IconSettings {...p}/>
   }
 
@@ -5929,6 +5930,7 @@ export default function Dashboard({ session }) {
       {id:'campaigns', label:'Campaigns',          icon:'campaigns',  roles:['agent','team_leader','manager','admin']},
       {id:'calls',     label:'Call Logs',          icon:'phone-call', roles:['agent','team_leader','manager','admin']},
       {id:'tasks',     label:'Tasks',              icon:'checkbox',   roles:['agent','team_leader','manager','admin']},
+      {id:'mis',       label:'MIS',                icon:'mis',        roles:['agent','team_leader','manager','admin']},
       {id:'partners',  label:'Partners',           icon:'partners',   roles:PARTNER_ROLES, badge:partnerBadge},
     ]},
     {section:'REPORTS',items:[{id:'reports',label:'Reports',icon:'chart-bar',roles:['team_leader','manager','admin']}]},
@@ -8311,6 +8313,7 @@ export default function Dashboard({ session }) {
         {activePage==='company-category'  &&<ErrorBoundary><CompanyCategoryChecker currentUserRole={role}/></ErrorBoundary>}
         {activePage==='underwriting'      &&<ErrorBoundary><UnderwritingDesk userId={profile?.id} orgId={profile?.org_id}/></ErrorBoundary>}
         {activePage==='bank-rates'        &&<ErrorBoundary><BankRates supabase={supabase}/></ErrorBoundary>}
+        {activePage==='mis'               &&<ErrorBoundary><MIS userRole={role} userId={profile?.id}/></ErrorBoundary>}
         {activePage==='partners'&&PARTNER_ROLES.includes(role)&&<ErrorBoundary><PartnerApplications userId={profile?.id} orgId={profile?.org_id} userName={profile?.full_name}/></ErrorBoundary>}
         {activePage==='reports'  &&<ErrorBoundary><Reports   userRole={role} userId={profile?.id}/></ErrorBoundary>}
       </main>
