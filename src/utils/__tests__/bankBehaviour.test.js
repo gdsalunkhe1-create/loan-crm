@@ -15,12 +15,12 @@ import { iciciFooterBoilerplatePages, iciciFooterBoilerplateExpected } from '../
 import { iciciAccountHolderFallbackPages, iciciAccountHolderFallbackExpected } from '../__fixtures__/iciciAccountHolderFallback.fixture';
 import {
   cardCashoutSuspectedPages, cardCashoutSuspectedExpected,
-  matchedRoundTripPages, matchedRoundTripExpected,
+  matchedRoundTripPages,
   exactMatchExcludedPages,
   creditThenCashWithdrawalPages, creditThenCashWithdrawalExpected,
   repeatedSamePartyCreditsPages, repeatedSamePartyCreditsExpected,
-  aggregatedLimitMatchPages, aggregatedLimitMatchExpected,
-  creditFundsCcRepaymentPages, creditFundsCcRepaymentExpected,
+  aggregatedLimitMatchPages,
+  creditFundsCcRepaymentPages,
 } from '../__fixtures__/cashoutPatterns.fixture';
 import { page } from '../__fixtures__/pdfPageBuilder';
 
@@ -246,41 +246,35 @@ describe('account_holder fallback: unlabeled name in the ICICI header/address bl
   });
 });
 
-describe('CRED / bill-payment-app tagging and card-to-bank cash-out pattern detection (2026-09-09 feature)', () => {
-  test('a CRED debit is tagged CREDIT_CARD_BILL_PAYMENT instead of falling through to UPI/OTHER, and produces a CARD_CASHOUT_SUSPECTED finding', async () => {
+// 2026-12: the legacy detectCardCashoutPatterns() was replaced by the
+// evidence-scored fund-flow engine (bsaUnderwriting.js). The SAME fixtures
+// are kept, but the expectations follow the enhancement spec: a similar
+// amount, a round sum, or a card-bill payment on its own is NOT a finding
+// any more - every finding needs supporting evidence (repetition, a related
+// counterparty, a wallet/merchant leg or an onward transfer). Scenario
+// coverage for the new patterns lives in bsaUnderwriting.test.js.
+describe('CRED / bill-payment-app tagging and evidence-based cash-out detection (2026-09-09 feature, revised 2026-12)', () => {
+  test('a CRED debit is tagged CREDIT_CARD_BILL_PAYMENT; one card-bill payment followed by an unrelated 97.5% credit is NOT flagged', async () => {
     __setMockPages(cardCashoutSuspectedPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
     const credTxn = result.all_transactions.find(t => t.description.includes(cardCashoutSuspectedExpected.credDescription));
     expect(credTxn).toBeDefined();
     expect(credTxn.category).toBe('CREDIT_CARD_BILL_PAYMENT');
-
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'CARD_CASHOUT_SUSPECTED');
-    expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('MEDIUM');
-    expect(finding.gap_days).toBe(cardCashoutSuspectedExpected.gapDays);
-    expect(finding.transactions.map(t => t.amount).sort((a, b) => a - b)).toEqual(
-      [cardCashoutSuspectedExpected.followUpAmount, cardCashoutSuspectedExpected.legAmount].sort((a, b) => a - b)
-    );
-    expect(finding.notes.length).toBeGreaterThan(0);
+    expect(credTxn.primary_category).toBe('CC_BILL_PAYMENT');
+    expect(result.cashout_patterns.filter(f => f.confidence !== 'LOW')).toEqual([]);
   });
 
-  test('POST_MERCHANT_CREDIT also fires for the same large wallet-platform debit followed by a credit', async () => {
+  test('POST_MERCHANT_CREDIT (timing-only, no amount link) is no longer a standalone finding', async () => {
     __setMockPages(cardCashoutSuspectedPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'POST_MERCHANT_CREDIT');
-    expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('LOW');
+    expect(result.cashout_patterns.find(f => f.pattern_type === 'POST_MERCHANT_CREDIT')).toBeUndefined();
   });
 
-  test('MATCHED_ROUND_TRIP: credit offset by a debit at 97-99% within 1-2 days is MEDIUM confidence with a notes field', async () => {
+  test('one credit offset by a 98% debit to an UNRELATED party is not a finding (similar amount alone is not evidence)', async () => {
     __setMockPages(matchedRoundTripPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'MATCHED_ROUND_TRIP');
-    expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('MEDIUM');
-    expect(finding.gap_days).toBe(matchedRoundTripExpected.gapDays);
-    expect(finding.notes).toEqual(expect.any(String));
-    expect(finding.notes.length).toBeGreaterThan(0);
+    expect(result.cashout_patterns.filter(f => ['MATCHED_ROUND_TRIP', 'UNUSUAL_FUND_MOVEMENT'].includes(f.pattern_type))).toEqual([]);
+    expect(result.credit_assessment.overall_risk).toBe('LOW');
   });
 
   test('Confidence-tier rule: an exact amount-in -> amount-out pair does NOT produce a MATCHED_ROUND_TRIP finding at all', async () => {
@@ -289,48 +283,41 @@ describe('CRED / bill-payment-app tagging and card-to-bank cash-out pattern dete
     expect(result.cashout_patterns.filter(f => f.pattern_type === 'MATCHED_ROUND_TRIP')).toEqual([]);
   });
 
-  test('CREDIT_THEN_CASH_WITHDRAWAL: credit almost fully withdrawn as cash within 1-2 days is HIGH confidence (strongest signal)', async () => {
+  test('credit almost fully withdrawn as cash within 1-2 days: MEDIUM (single occurrence, not repeated), with full evidence', async () => {
     __setMockPages(creditThenCashWithdrawalPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'CREDIT_THEN_CASH_WITHDRAWAL');
+    const finding = result.cashout_patterns.find(f => f.pattern_type === 'UNUSUAL_FUND_MOVEMENT');
     expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('HIGH');
+    expect(finding.confidence).toBe('MEDIUM');
     expect(finding.gap_days).toBe(creditThenCashWithdrawalExpected.gapDays);
-    // The same pair must not ALSO be double-counted as a separate
-    // MATCHED_ROUND_TRIP finding - ATM debits are excluded from that branch.
+    expect(finding.transactions.map(t => t.amount).sort((a, b) => a - b)).toEqual([creditThenCashWithdrawalExpected.withdrawalAmount, creditThenCashWithdrawalExpected.creditAmount]);
+    // Not double-counted as a separate MATCHED_ROUND_TRIP finding.
     expect(result.cashout_patterns.filter(f => f.pattern_type === 'MATCHED_ROUND_TRIP')).toEqual([]);
-    // A HIGH-confidence cashout finding rolls into risk_flags/overall_risk.
-    expect(result.risk_flags.some(f => f.type === 'CASHOUT_PATTERN' && f.severity === 'HIGH')).toBe(true);
-    expect(result.credit_assessment.overall_risk).toBe('HIGH');
+    expect(result.risk_flags.some(f => f.type === 'UNUSUAL_FUND_MOVEMENT' && f.severity === 'MEDIUM')).toBe(true);
+    expect(result.credit_assessment.overall_risk).toBe('MEDIUM');
   });
 
-  test('REPEATED_SAME_PARTY_CREDITS: 3+ credits from the same UPI VPA within 30 days is LOW confidence', async () => {
+  test('REPEATED_SAME_PARTY_CREDITS: 3+ credits from the same UPI party within 30 days is LOW confidence', async () => {
     __setMockPages(repeatedSamePartyCreditsPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
     const finding = result.cashout_patterns.find(f => f.pattern_type === 'REPEATED_SAME_PARTY_CREDITS');
     expect(finding).toBeDefined();
     expect(finding.confidence).toBe('LOW');
     expect(finding.transactions.length).toBe(repeatedSamePartyCreditsExpected.count);
+    expect(result.risk_flags.some(f => f.type === 'REPEATED_SAME_PARTY_CREDITS')).toBe(false);
   });
 
-  test('AGGREGATED_LIMIT_MATCH: 2+ credits within a 7-day window summing within 5% of a round card-limit figure', async () => {
+  test('two credits merely summing near a round card-limit figure, with no consolidating debit, is not a finding', async () => {
     __setMockPages(aggregatedLimitMatchPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'AGGREGATED_LIMIT_MATCH');
-    expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('MEDIUM');
-    expect(finding.gap_days).toBe(aggregatedLimitMatchExpected.gapDays);
-    expect(finding.notes).toContain(aggregatedLimitMatchExpected.limit.toLocaleString('en-IN'));
+    expect(result.cashout_patterns.find(f => f.pattern_type === 'AGGREGATED_CREDIT_PATTERN')).toBeUndefined();
   });
 
-  test('CREDIT_FUNDS_CC_REPAYMENT: always LOW/INFORMATIONAL and must NOT contribute to risk_flags or overall_risk', async () => {
+  test('an ordinary credit later used to pay a card bill via CRED is normal liquidity - no finding, no risk flag', async () => {
     __setMockPages(creditFundsCcRepaymentPages);
     const result = await analyzeBankStatement(new ArrayBuffer(0), '');
-    const finding = result.cashout_patterns.find(f => f.pattern_type === 'CREDIT_FUNDS_CC_REPAYMENT');
-    expect(finding).toBeDefined();
-    expect(finding.confidence).toBe('LOW');
-    expect(finding.gap_days).toBe(creditFundsCcRepaymentExpected.gapDays);
-    expect(result.risk_flags.some(f => f.type === 'CASHOUT_PATTERN')).toBe(false);
+    expect(result.cashout_patterns.filter(f => f.confidence !== 'LOW')).toEqual([]);
+    expect(result.risk_flags.some(f => /CASHOUT|ROUND_TRIP|FUND_MOVEMENT/.test(f.type))).toBe(false);
     expect(result.credit_assessment.overall_risk).toBe('LOW');
   });
 });

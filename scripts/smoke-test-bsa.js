@@ -456,16 +456,17 @@ async function runStep3(analyzerResult) {
     const wb2 = new ExcelJS.Workbook();
     await wb2.xlsx.readFile(tmpFile);
 
+    // 2026-12: exactly seven consolidated sheets; CIBIL reconciliation is
+    // folded into the EMI sheet rather than added as an eighth.
     const expectedSheets = [
-      'Executive Summary', 'EMI Tracker & Bounces', 'Rotation & Risk Flags',
-      'Monthly Cash Flow', 'Stock Market Activity', 'Investment Activity',
-      'Cash-Out Pattern Findings', 'Banking Behaviour', 'Transaction Details',
-      'CIBIL Reconciliation',
+      'Executive Summary', 'EMI Tracker & Bounces', 'Rotation & Risk Analysis',
+      'Monthly Cash Flow', 'Trading & Investment Activity', 'Banking Behaviour', 'Transaction Details',
     ];
     const actualSheets = wb2.worksheets.map(ws => ws.name);
     expectedSheets.forEach(name => {
       check(step, `sheet "${name}" present`, actualSheets.includes(name), actualSheets.includes(name) ? 'present' : 'MISSING', 'present');
     });
+    check(step, 'exactly seven sheets (no duplicate reports)', actualSheets.length === 7, `${actualSheets.length}: ${actualSheets.join(', ')}`, '7');
 
     // Sheets that should have real data rows beyond title/header bands for
     // THIS result - computed from the result itself, not hardcoded, so
@@ -479,14 +480,11 @@ async function runStep3(analyzerResult) {
     const expectedNonEmpty = {
       'Executive Summary': true,
       'EMI Tracker & Bounces': (analyzerResult.emi_obligations || []).length > 0,
-      'Rotation & Risk Flags': (analyzerResult.risk_flags || []).length > 0 || (analyzerResult.frequent_transfers || []).length > 0,
+      'Rotation & Risk Analysis': true, // always prints findings or a "none detected" line
       'Monthly Cash Flow': (analyzerResult.monthly_cashflow || []).length > 0,
-      'Stock Market Activity': analyzerResult.stock_market_activity?.detected === true,
-      'Investment Activity': analyzerResult.stock_market_activity?.detected === true || analyzerResult.mutual_fund_activity?.detected === true,
-      'Cash-Out Pattern Findings': true, // always prints either findings or a "none detected" line
-      'Banking Behaviour': true, // always prints the threshold table, even if all zero
+      'Trading & Investment Activity': true, // always prints the summary block
+      'Banking Behaviour': true, // always prints the balances block
       'Transaction Details': (analyzerResult.all_transactions || []).length > 0,
-      'CIBIL Reconciliation': true, // synthetic cibilData was passed
     };
     Object.entries(expectedNonEmpty).forEach(([name, shouldHaveData]) => {
       if (!shouldHaveData) return;

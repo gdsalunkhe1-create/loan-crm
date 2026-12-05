@@ -1891,7 +1891,7 @@ function BankStatementAnalyzer({ userId }) {
           </div>
           <div>
             <div style={{ fontSize:10, color:'#9ca3af', fontWeight:600, marginBottom:4, letterSpacing:'0.08em' }}>RECOMMENDATION</div>
-            <div style={{ fontSize:18, fontWeight:700, color: ca.recommendation==='PROCEED' ? '#16a34a' : ca.recommendation==='CAUTION' ? '#d97706' : '#dc2626' }}>{ca.recommendation}</div>
+            <div style={{ fontSize:18, fontWeight:700, color: ca.recommendation==='STANDARD REVIEW' ? '#16a34a' : ca.recommendation==='VERIFY BEFORE DECISION' ? '#d97706' : '#dc2626' }}>{ca.recommendation}</div>
           </div>
           <div>
             <div style={{ fontSize:10, color:'#9ca3af', fontWeight:600, marginBottom:4, letterSpacing:'0.08em' }}>MONTHLY INCOME</div>

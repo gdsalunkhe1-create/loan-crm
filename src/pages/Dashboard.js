@@ -1,7 +1,7 @@
 /* eslint-disable */
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { supabase } from '../supabase'
-import { analyzeBankStatement } from '../utils/bankBehaviour'
+import { analyzeBankStatement, rebuildAnalysis, MANUAL_CATEGORIES } from '../utils/bankBehaviour'
 import { downloadBsaWorkbook } from '../utils/bsaExcelExport'
 import { placeExotelCall, ExotelCallButton, CLICK_TO_CALL_ENABLED, openTelDialer } from '../utils/clickToCall'
 import * as XLSX from 'xlsx'
@@ -5186,10 +5186,22 @@ function BankStatementAnalyzer({ userId }) {
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   const [dragOver, setDragOver] = useState(false)
+  // Manual reclassification (txn_id -> category) staged in the transaction
+  // table, applied by re-running the analysis on the parsed transactions.
+  const [pendingOverrides, setPendingOverrides] = useState({})
+  const [txnFilter, setTxnFilter] = useState('')
+
+  const applyReclassification = (reset = false) => {
+    if (!result) return
+    try {
+      const next = reset ? rebuildAnalysis({ ...result, manual_overrides: {} }, {}) : rebuildAnalysis(result, pendingOverrides)
+      setResult(next); setPendingOverrides({})
+    } catch (e) { alert('Reclassification failed: ' + e.message) }
+  }
 
   const analyze = async () => {
     if (!file) return
-    setLoading(true); setError(null); setResult(null)
+    setLoading(true); setError(null); setResult(null); setPendingOverrides({})
     try {
       const buf = await file.arrayBuffer()
       const data = await analyzeBankStatement(buf, '')
@@ -5202,10 +5214,10 @@ function BankStatementAnalyzer({ userId }) {
 
   const downloadCSV = () => {
     if (!result?.all_transactions?.length) return
-    const headers = ['Date','Description','Debit','Credit','Balance','Category','Flag']
+    const headers = ['Txn','Date','Description','Debit','Credit','Balance','Primary Category','Report Section','Finding Ref','Manual Override','Legacy Category','Flag']
     const rows = result.all_transactions.map(t => [
-      t.date, `"${(t.description||'').replace(/"/g,'')}"`,
-      t.debit||0, t.credit||0, t.balance||0, t.category||'', t.flag||''
+      t.txn_id||'', t.date, `"${(t.description||'').replace(/"/g,'')}"`,
+      t.debit||0, t.credit||0, t.balance||0, t.primary_category||'', t.report_section||'', `"${t.finding_ids||''}"`, t.manual_category||'', t.category||'', t.flag||''
     ])
     const csv = [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
@@ -5285,7 +5297,7 @@ function BankStatementAnalyzer({ userId }) {
           <Card style={{padding:20,marginBottom:16,borderLeft:`4px solid ${riskColor(result.credit_assessment?.overall_risk)}`}}>
             <div style={{display:'flex',flexWrap:'wrap',gap:24,alignItems:'flex-start'}}>
               <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>OVERALL RISK</div><div style={{fontSize:22,fontWeight:700,color:riskColor(result.credit_assessment?.overall_risk)}}>{result.credit_assessment?.overall_risk}</div></div>
-              <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>RECOMMENDATION</div><div style={{fontSize:16,fontWeight:700,color:result.credit_assessment?.recommendation==='PROCEED'?'#16a34a':result.credit_assessment?.recommendation==='CAUTION'?'#d97706':'#dc2626'}}>{result.credit_assessment?.recommendation}</div></div>
+              <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>RECOMMENDATION</div><div style={{fontSize:16,fontWeight:700,color:result.credit_assessment?.recommendation==='STANDARD REVIEW'?'#16a34a':result.credit_assessment?.recommendation==='VERIFY BEFORE DECISION'?'#d97706':'#dc2626'}}>{result.credit_assessment?.recommendation}</div><div style={{fontSize:10,color:'#9ca3af',marginTop:2}}>Automated screen — not an approval or rejection</div></div>
               <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>EST. MONTHLY INCOME</div><div style={{fontSize:16,fontWeight:700,color:'#111827'}}>₹{(result.credit_assessment?.estimated_monthly_income||0).toLocaleString('en-IN')}</div></div>
               <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>TOTAL EMI BURDEN</div><div style={{fontSize:16,fontWeight:700,color:'#d97706'}}>₹{(result.credit_assessment?.total_emi_burden||0).toLocaleString('en-IN')}</div></div>
               <div><div style={{fontSize:11,color:'#6b7280',fontWeight:600,marginBottom:4}}>FOIR ESTIMATE</div><div style={{fontSize:16,fontWeight:700,color:'#7c3aed'}}>{result.credit_assessment?.foir_estimate||0}%</div></div>
@@ -5301,7 +5313,8 @@ function BankStatementAnalyzer({ userId }) {
               {l:'Avg Monthly Balance',v:'₹'+(result.summary?.average_monthly_balance||0).toLocaleString('en-IN'), c:BSA_P},
               {l:'Risk Flags',         v:result.risk_flags?.length||0,          c:'#dc2626'},
               {l:'EMI Obligations',    v:result.emi_obligations?.length||0,     c:'#d97706'},
-              {l:'CC Vendor Credits',  v:result.cc_vendor_funding?.length||0,   c:'#7c3aed'},
+              {l:'Fund-Flow Findings (High / Med)', v:`${result.fund_flow?.counts?.HIGH||0} / ${result.fund_flow?.counts?.MEDIUM||0}`, c:'#7c3aed'},
+              {l:'Bounces (recovered)', v:`${result.emi_ledger?.summary?.confirmed_bounce_events||0} (${result.emi_ledger?.summary?.recovered||0})`, c:'#dc2626'},
             ].map(s=>(
               <Card key={s.l} style={{padding:'14px 16px'}}>
                 <div style={{fontSize:20,fontWeight:700,color:s.c,lineHeight:1,marginBottom:4}}>{s.v}</div>
@@ -5330,20 +5343,66 @@ function BankStatementAnalyzer({ userId }) {
             </Card>
           )}
 
-          {/* CC Vendor Funding */}
-          {result.cc_vendor_funding?.length>0&&(
+          {/* Final Analyst Assessment */}
+          {result.analyst_assessment&&(
             <Card style={{marginBottom:16}}>
-              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14,color:'#7c3aed'}}>💳 Credit Card / Fintech Vendor Funding ({result.cc_vendor_funding.length})</div>
+              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14}}>🧾 Final Analyst Assessment</div>
+              <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(260px,1fr))',gap:12,padding:16}}>
+                {[['Positive indicators',result.analyst_assessment.positive_indicators,'#16a34a'],['Attention required',result.analyst_assessment.attention_required,'#d97706'],['Potential risk indicators',result.analyst_assessment.potential_risk_indicators,'#dc2626']].map(([label,items,c])=>(
+                  <div key={label} style={{borderLeft:`3px solid ${c}`,paddingLeft:10}}>
+                    <div style={{fontSize:12,fontWeight:700,color:c,marginBottom:6}}>{label} ({(items||[]).length})</div>
+                    {(items||[]).length?(items||[]).map((t,i)=><div key={i} style={{fontSize:12,color:'#374151',marginBottom:4}}>• {t}</div>):<div style={{fontSize:12,color:'#9ca3af'}}>None</div>}
+                  </div>
+                ))}
+              </div>
+              {result.analyst_assessment.manual_verification?.length>0&&(
+                <div style={{overflowX:'auto',borderTop:'1px solid #f3f4f6'}}>
+                  <div style={{padding:'10px 20px 0',fontSize:12,fontWeight:700,color:'#374151'}}>Transactions requiring manual verification</div>
+                  <table style={{width:'100%',borderCollapse:'collapse'}}>
+                    <thead><tr>{['Ref','Date','Amount','Item','Verify with'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+                    <tbody>{result.analyst_assessment.manual_verification.map((v,i)=>(
+                      <tr key={i}><td style={TD}><Badge text={v.ref}/></td><td style={{...TD,whiteSpace:'nowrap'}}>{v.date}</td><td style={{...TD,fontWeight:600}}>₹{(v.amount||0).toLocaleString('en-IN')}</td><td style={TD}>{v.description}</td><td style={{...TD,fontSize:12,color:'#6b7280'}}>{v.reason}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              )}
+              <div style={{padding:'8px 20px 14px',fontSize:11,color:'#9ca3af'}}>{result.analyst_assessment.disclaimer}</div>
+            </Card>
+          )}
+
+          {/* Fund Rotation, Credit Card Monetisation & Risk Analysis */}
+          {result.cashout_patterns?.length>0&&(
+            <Card style={{marginBottom:16}}>
+              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14,color:'#7c3aed'}}>🔁 Fund Rotation, Credit Card Monetisation & Risk Analysis ({result.cashout_patterns.length})</div>
+              <div style={{padding:'8px 20px',fontSize:11,color:'#6b7280'}}>HIGH = multiple strong, repeated indicators · MEDIUM = verify · LOW = informational, may be normal banking. Card, wallet and merchant legs are not visible in a bank statement.</div>
               <div style={{overflowX:'auto'}}>
                 <table style={{width:'100%',borderCollapse:'collapse'}}>
-                  <thead><tr>{['Vendor','Date','Description','Amount'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
-                  <tbody>{result.cc_vendor_funding.map((f,i)=>(
-                    <tr key={i} style={{background:'#faf5ff'}}>
-                      <td style={TD}><Badge text={f.vendor} color='#7c3aed'/></td>
-                      <td style={TD}>{f.date}</td><td style={TD}>{f.description}</td>
-                      <td style={{...TD,fontWeight:600,color:'#7c3aed'}}>₹{(f.amount||0).toLocaleString('en-IN')}</td>
+                  <thead><tr>{['ID','Date','Pattern','Counterparty','Debit','Credit','Gap','Confidence','Observation'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+                  <tbody>{result.cashout_patterns.map((f,i)=>{ const cc={HIGH:'#dc2626',MEDIUM:'#d97706',LOW:'#6b7280'}[f.confidence]||'#6b7280'; return (
+                    <tr key={i} style={{background:f.confidence==='HIGH'?'#fef2f2':f.confidence==='MEDIUM'?'#fffbeb':'white',verticalAlign:'top'}}>
+                      <td style={TD}>{f.finding_id}</td>
+                      <td style={{...TD,whiteSpace:'nowrap'}}>{f.date}</td>
+                      <td style={TD}><Badge text={f.pattern_type} color={cc}/></td>
+                      <td style={TD}>{f.counterparty}</td>
+                      <td style={{...TD,color:'#dc2626'}}>{f.debit_total?'₹'+f.debit_total.toLocaleString('en-IN'):'—'}</td>
+                      <td style={{...TD,color:'#16a34a'}}>{f.credit_total?'₹'+f.credit_total.toLocaleString('en-IN'):'—'}</td>
+                      <td style={TD}>{f.gap_days}d</td>
+                      <td style={TD}><Badge text={f.confidence==='LOW'?'LOW / INFO':f.confidence} color={cc}/></td>
+                      <td style={{...TD,minWidth:320,fontSize:12}}>
+                        <div>{f.observation||f.notes}</div>
+                        {f.inference&&<div style={{color:'#6b7280',marginTop:4}}>→ {f.inference}</div>}
+                        <details style={{marginTop:6}}>
+                          <summary style={{cursor:'pointer',color:BSA_P}}>Evidence ({f.transactions?.length||0} txns) & confidence basis</summary>
+                          <div style={{marginTop:6}}>{(f.indicators||[]).map((x,j)=><div key={j}>[{x.strength}] {x.text}</div>)}</div>
+                          <div style={{color:'#6b7280',margin:'4px 0'}}>{f.explanation}</div>
+                          <table style={{width:'100%',borderCollapse:'collapse',marginTop:4}}><tbody>{(f.transactions||[]).map((t,j)=>(
+                            <tr key={j}><td style={{padding:'2px 6px',whiteSpace:'nowrap'}}>{t.date}</td><td style={{padding:'2px 6px'}}>{t.role}</td><td style={{padding:'2px 6px'}}>{t.description}</td><td style={{padding:'2px 6px',color:t.direction==='DEBIT'?'#dc2626':'#16a34a',whiteSpace:'nowrap'}}>{t.direction==='DEBIT'?'-':'+'}₹{(t.amount||0).toLocaleString('en-IN')}</td></tr>
+                          ))}</tbody></table>
+                          <div style={{color:'#92400e',marginTop:4}}>Verify: {f.verification}</div>
+                        </details>
+                      </td>
                     </tr>
-                  ))}</tbody>
+                  )})}</tbody>
                 </table>
               </div>
             </Card>
@@ -5363,6 +5422,26 @@ function BankStatementAnalyzer({ userId }) {
                       <td style={TD}><Badge text={e.type} color='#d97706'/></td>
                       <td style={TD}>{e.count}x</td>
                       <td style={TD}>{e.first_seen}</td><td style={TD}>{e.last_seen}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {/* EMI Repayment Ledger (bounce -> recovery) */}
+          {result.emi_ledger?.rows?.some(r=>r.bounce_type)&&(
+            <Card style={{marginBottom:16}}>
+              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14,color:'#d97706'}}>↺ EMI Bounces & Recoveries ({result.emi_ledger.summary.confirmed_bounce_events} confirmed · {result.emi_ledger.summary.recovered} recovered · {result.emi_ledger.summary.suspected_failures} suspected)</div>
+              <div style={{overflowX:'auto'}}>
+                <table style={{width:'100%',borderCollapse:'collapse'}}>
+                  <thead><tr>{['Lender','EMI','Due','Failed Debit','Bounces','Charges','Recovered On','Days','Status'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+                  <tbody>{result.emi_ledger.rows.filter(r=>r.bounce_type).map((r,i)=>(
+                    <tr key={i} style={{background:r.final_status.startsWith('BOUNCED - NOT')?'#fef2f2':r.bounce_type==='CONFIRMED'?'#fffbeb':'#f9fafb'}}>
+                      <td style={TD}>{r.lender}</td><td style={TD}>₹{(r.emi_amount||0).toLocaleString('en-IN')}</td><td style={TD}>{r.due_month}</td>
+                      <td style={{...TD,whiteSpace:'nowrap'}}>{r.failed_debit||'—'}</td><td style={TD}>{r.bounce_count}</td><td style={TD}>{r.bounce_charges?'₹'+r.bounce_charges.toLocaleString('en-IN'):'—'}</td>
+                      <td style={{...TD,whiteSpace:'nowrap'}}>{r.recovery_date||'—'}</td><td style={TD}>{r.days_to_recover??'—'}</td>
+                      <td style={TD}><Badge text={r.final_status} color={r.final_status.startsWith('BOUNCED - NOT')?'#dc2626':'#d97706'}/></td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -5485,25 +5564,21 @@ function BankStatementAnalyzer({ userId }) {
             </Card>
           )}
 
-          {/* CC Card Rotation — high severity RED */}
-          {result.cc_card_rotation?.detected&&result.cc_card_rotation?.transactions?.length>0&&(
-            <Card style={{marginBottom:16,borderLeft:'4px solid #dc2626'}}>
-              <div style={{padding:'14px 20px',borderBottom:'1px solid #fecaca',fontWeight:600,fontSize:14,color:'#dc2626',background:'#fef2f2'}}>
-                🔴 CC Card Rotation / Cash Advance ({result.cc_card_rotation.transaction_count} transactions · ₹{(result.cc_card_rotation.total_amount||0).toLocaleString('en-IN')} total)
-              </div>
+          {/* Wallet, card-bill and merchant-settlement channels (neutral facts; findings above carry any risk) */}
+          {(result.fund_flow?.wallet_summary?.length>0||result.fund_flow?.merchant_summary?.length>0||result.fund_flow?.cc_bill_summary?.length>0)&&(
+            <Card style={{marginBottom:16}}>
+              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14,color:'#0891b2'}}>👛 Wallet, Card-Bill & Merchant Settlement Channels</div>
               <div style={{overflowX:'auto'}}>
                 <table style={{width:'100%',borderCollapse:'collapse'}}>
-                  <thead><tr>{['Vendor','Date','Amount','Description'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
-                  <tbody>{result.cc_card_rotation.transactions.map((t,i)=>(
-                    <tr key={i} style={{background:'#fef2f2'}}>
-                      <td style={TD}><Badge text={t.vendor} color='#dc2626'/></td>
-                      <td style={{...TD,whiteSpace:'nowrap'}}>{t.date}</td>
-                      <td style={{...TD,fontWeight:600,color:'#dc2626'}}>₹{(t.amount||0).toLocaleString('en-IN')}</td>
-                      <td style={TD}>{t.description}</td>
-                    </tr>
-                  ))}</tbody>
+                  <thead><tr>{['Channel','Type','Out (count / ₹)','In (count / ₹)','Last'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {(result.fund_flow.wallet_summary||[]).filter(w=>w.loads_count||w.payouts_count).map((w,i)=>(<tr key={'w'+i}><td style={TD}>{w.platform}</td><td style={TD}><Badge text='WALLET / PAYOUT' color='#0891b2'/></td><td style={TD}>{w.loads_count} / ₹{(w.loads_total||0).toLocaleString('en-IN')}</td><td style={TD}>{w.payouts_count} / ₹{(w.payouts_total||0).toLocaleString('en-IN')}</td><td style={TD}>{w.last_date}</td></tr>))}
+                    {(result.fund_flow.cc_bill_summary||[]).map((c,i)=>(<tr key={'c'+i}><td style={TD}>{c.channel}</td><td style={TD}><Badge text='CARD BILL PAYMENT' color='#6b7280'/></td><td style={TD}>{c.count} / ₹{(c.total||0).toLocaleString('en-IN')}</td><td style={TD}>—</td><td style={TD}>{c.last_date}</td></tr>))}
+                    {(result.fund_flow.merchant_summary||[]).map((m,i)=>(<tr key={'m'+i}><td style={TD}>{m.source}</td><td style={TD}><Badge text={m.type} color='#7c3aed'/></td><td style={TD}>—</td><td style={TD}>{m.count} / ₹{(m.total||0).toLocaleString('en-IN')}</td><td style={TD}>{m.last_date}</td></tr>))}
+                  </tbody>
                 </table>
               </div>
+              <div style={{padding:'8px 20px 12px',fontSize:11,color:'#9ca3af'}}>Facts only. A CRED/Paytm payment can be an ordinary card bill and a settlement credit can be genuine business income — only findings with supporting evidence are flagged.</div>
             </Card>
           )}
 
@@ -5565,26 +5640,6 @@ function BankStatementAnalyzer({ userId }) {
             </Card>
           )}
 
-          {/* Wallet-to-Bank Transfers */}
-          {result.wallet_to_bank?.length>0&&(
-            <Card style={{marginBottom:16}}>
-              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',fontWeight:600,fontSize:14,color:'#0891b2'}}>👛 Wallet-to-Bank Transfers ({result.wallet_to_bank.length})</div>
-              <div style={{overflowX:'auto'}}>
-                <table style={{width:'100%',borderCollapse:'collapse'}}>
-                  <thead><tr>{['Wallet','Date','Amount','Direction'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
-                  <tbody>{result.wallet_to_bank.map((w,i)=>(
-                    <tr key={i} style={{background:'#ecfeff'}}>
-                      <td style={TD}><Badge text={w.wallet} color='#0891b2'/></td>
-                      <td style={{...TD,whiteSpace:'nowrap'}}>{w.date}</td>
-                      <td style={{...TD,fontWeight:600,color:'#0891b2'}}>₹{(w.amount||0).toLocaleString('en-IN')}</td>
-                      <td style={TD}><Badge text={w.direction} color={w.direction==='IN'?'#16a34a':'#dc2626'}/></td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            </Card>
-          )}
-
           {/* Frequent Transfers */}
           {result.frequent_transfers?.length>0&&(
             <Card style={{marginBottom:16}}>
@@ -5628,25 +5683,38 @@ function BankStatementAnalyzer({ userId }) {
             </Card>
           )}
 
-          {/* All Transactions */}
+          {/* All Transactions + manual reclassification */}
           {result.all_transactions?.length>0&&(
             <Card style={{marginBottom:16}}>
-              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
-                <div style={{fontWeight:600,fontSize:14}}>📊 All Transactions ({result.all_transactions.length})</div>
-                <Btn small onClick={downloadCSV}>⬇ CSV</Btn>
+              <div style={{padding:'14px 20px',borderBottom:'1px solid #e5e7eb',display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+                <div style={{fontWeight:600,fontSize:14}}>📊 All Transactions ({result.all_transactions.length}){Object.keys(result.manual_overrides||{}).length>0&&<span style={{fontSize:12,color:BSA_P,marginLeft:8}}>{Object.keys(result.manual_overrides).length} reclassified</span>}</div>
+                <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                  <input value={txnFilter} onChange={e=>setTxnFilter(e.target.value)} placeholder='Filter narration / category' style={{padding:'5px 10px',fontSize:12,border:'1px solid #d1d5db',borderRadius:6}}/>
+                  {Object.keys(pendingOverrides).length>0&&<Btn small onClick={()=>applyReclassification(false)}>Apply {Object.keys(pendingOverrides).length} reclassification(s)</Btn>}
+                  {Object.keys(result.manual_overrides||{}).length>0&&<Btn small outline onClick={()=>applyReclassification(true)}>Reset all</Btn>}
+                  <Btn small onClick={downloadCSV}>⬇ CSV</Btn>
+                </div>
               </div>
+              <div style={{padding:'6px 20px',fontSize:11,color:'#6b7280'}}>Each transaction is counted under one Primary Category only. Change "Reclassify" and click Apply to re-run salary, EMI, FOIR and fund-flow analysis with your correction.</div>
               <div style={{overflowX:'auto'}}>
                 <table style={{width:'100%',borderCollapse:'collapse'}}>
-                  <thead><tr>{['Date','Description','Debit','Credit','Balance','Category','Flag'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
-                  <tbody>{result.all_transactions.map((t,i)=>(
-                    <tr key={i} style={{background:catColor(t.category)}}>
+                  <thead><tr>{['#','Date','Description','Debit','Credit','Balance','Primary Category','Finding','Reclassify'].map(h=><th key={h} style={TH}>{h}</th>)}</tr></thead>
+                  <tbody>{result.all_transactions.filter(t=>{ const q=txnFilter.trim().toUpperCase(); return !q||(t.description||'').toUpperCase().includes(q)||(t.primary_category||'').includes(q)||(t.finding_ids||'').toUpperCase().includes(q) }).map((t,i)=>(
+                    <tr key={t.txn_id||i} style={{background:t.manual_category?'#eff6ff':catColor(t.category)}}>
+                      <td style={{...TD,color:'#9ca3af'}}>{t.txn_id}</td>
                       <td style={{...TD,whiteSpace:'nowrap'}}>{t.date}</td>
                       <td style={{...TD,maxWidth:280}}>{t.description}</td>
                       <td style={{...TD,color:'#dc2626',fontWeight:t.debit?600:400}}>{t.debit?'₹'+t.debit.toLocaleString('en-IN'):'—'}</td>
                       <td style={{...TD,color:'#16a34a',fontWeight:t.credit?600:400}}>{t.credit?'₹'+t.credit.toLocaleString('en-IN'):'—'}</td>
                       <td style={TD}>{t.balance?'₹'+t.balance.toLocaleString('en-IN'):'—'}</td>
-                      <td style={TD}><Badge text={t.category||'OTHER'} color={['BOUNCE','ECS_RETURN','CC_FUNDING','GAMBLING'].includes(t.category)?'#dc2626':['SALARY','GST','INSURANCE'].includes(t.category)?'#16a34a':'#6b7280'}/></td>
-                      <td style={TD}>{t.flag?<Badge text={t.flag} color='#dc2626'/>:'—'}</td>
+                      <td style={TD}><Badge text={t.primary_category||t.category||'OTHER'} color={['BOUNCE_RETURN','BOUNCE_CHARGE','GAMBLING','FOREX'].includes(t.primary_category)?'#dc2626':['SALARY','OTHER_INCOME','TAX_GST','INSURANCE','EPF'].includes(t.primary_category)?'#16a34a':t.manual_category?BSA_P:'#6b7280'}/></td>
+                      <td style={{...TD,fontSize:12}}>{t.finding_ids||'—'}</td>
+                      <td style={TD}>
+                        <select value={pendingOverrides[t.txn_id]!==undefined?pendingOverrides[t.txn_id]:(t.manual_category||'')} onChange={e=>setPendingOverrides(p=>({...p,[t.txn_id]:e.target.value}))} style={{fontSize:11,padding:'3px 4px',border:'1px solid #d1d5db',borderRadius:6,maxWidth:150}}>
+                          <option value=''>Auto</option>
+                          {MANUAL_CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
+                        </select>
+                      </td>
                     </tr>
                   ))}</tbody>
                 </table>
