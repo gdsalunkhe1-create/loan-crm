@@ -784,6 +784,34 @@ export function askCustomerRows(entries, draft, fmtAmount, dismissed = []) {
 // (same filter as its hlCoApplicant hint) become joint, EMI paid by the co-applicant,
 // co-applicant income OK.
 const isSoloHl = (l) => l.productType === 'HL' && !l.isJoint && !l.hlEmiPaidBy && !l.closedBeforeLoginWithProof && (l.emi || 0) > 0;
+// Joint home loans waiting for the "Co-applicant income OK" tick: the engine counts the full EMI
+// (rule "Joint HL — full EMI until 'Co-applicant income OK' is ticked") at every bank (7 Dec 2026).
+export const JOINT_HL_UNTICKED_RE = /^Joint HL — full EMI until/;
+export const isUntickedJointHl = (l) => l.productType === 'HL' && !l.closedBeforeLoginWithProof && !l.coApplicantIncomeOk
+  && (l.isJoint || l.hlEmiPaidBy === 'both' || l.hlEmiPaidBy === 'co_applicant');
+// Same loans with the box ticked — run through the engine to learn what each bank would count.
+export const tickJointHlPatch = (loans) => ({ loans: (loans || []).map((l) => (isUntickedJointHl(l) ? { ...l, coApplicantIncomeOk: true } : l)) });
+// { loanId: { amount, rule } } from a ticked run's obligation lines (joint HLs only).
+export function jointHlIfTicked(loans, tickedResult) {
+  const ids = new Set((loans || []).filter(isUntickedJointHl).map((l) => l.id));
+  if (!ids.size || !tickedResult || !tickedResult.obligations) return null;
+  const out = {};
+  (tickedResult.obligations.loans || []).forEach((ln) => { if (ids.has(ln.id)) out[ln.id] = { amount: ln.obligation.amount, rule: ln.obligation.rule }; });
+  return out;
+}
+// Amber hint under an unticked joint HL row, from the selected bank's engine lines:
+// "Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now".
+// null when the box is ticked, or ticking wouldn't lower the EMI at this bank (e.g. Chola, applicant pays).
+export function jointHlTickHint(line, ifTicked) {
+  if (!line || !JOINT_HL_UNTICKED_RE.test((line.obligation && line.obligation.rule) || '')) return null;
+  if (!ifTicked || !(ifTicked.amount < line.obligation.amount)) return null;
+  const r = ifTicked.rule || '';
+  const m = r.match(/(\d+(?:\.\d+)?)% of EMI/);
+  if (!m) return null;
+  const who = /whoever pays/.test(r) ? ' (whoever pays)' : /paid by co-applicant/.test(r) ? ' (co-applicant pays)' : /paid by both/.test(r) ? ' (paid by both)' : '';
+  return `Tick 'Co-applicant income OK' to count ${m[1]}% of EMI${who} — full EMI counted now`;
+}
+
 export function hlCoApplicantPaysPatch(loans) {
   return { loans: (loans || []).map((l) => (isSoloHl(l) ? { ...l, isJoint: true, hlEmiPaidBy: 'co_applicant', coApplicantIncomeOk: true } : l)) };
 }

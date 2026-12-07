@@ -414,6 +414,8 @@ function obligationOf(policy, loan, allLoans = [loan]) {
   }
   if (loan.productType === 'HL' && (loan.isJoint || loan.hlEmiPaidBy === 'both' || loan.hlEmiPaidBy === 'co_applicant')) {
     const j = policy.obligations?.home_loan_joint || {};
+    // Any reduction for a joint home loan needs the agent's "Co-applicant income OK" tick (Gauri, 7 Dec 2026)
+    if (!loan.coApplicantIncomeOk) return { amount: loan.emi || 0, rule: "Joint HL — full EMI until 'Co-applicant income OK' is ticked" };
     if (j.joint_pct != null) return { amount: j.joint_pct / 100 * (loan.emi || 0), rule: `Joint HL — ${j.joint_pct}% of EMI (whoever pays)` };
     if (loan.hlEmiPaidBy === 'both') {
       // EMI shared by applicant and co-applicant

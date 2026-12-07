@@ -28,7 +28,7 @@ import {
   summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, mergeGrossSalary, grossBelowNet, cardCalcForBest, parseAmount, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
   isUnlistedFor, searchedIncorporationYear, BUREAU_TIERS, bureauTierLabel, bureauTierPatch, cardReason, isZeroBalanceCard, isBulletLoan, bulletNote, termEmiTotal,
   countedObligationsTotal, sameCompany, isExactMatch, uniqueCompanyNames,
-  isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, bankAskChips, topUpLoanNote, ownBankTopUpNote,
+  isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, tickJointHlPatch, jointHlIfTicked, jointHlTickHint, isUntickedJointHl, bankAskChips, topUpLoanNote, ownBankTopUpNote,
   noCompanyListBanks, ownHouseChoice, ownHousePatch,
   CARD_TREATMENTS, cardTreatmentChoice, cardTreatmentPatch, cardTreatmentNote, cardRuleText, btSummary,
   eligibilityRuleLabel, upsideLine, isLowBandNote, goldLoanSuggestion,
@@ -549,11 +549,16 @@ export default function UnderwritingDesk({ userId, orgId }) {
         const closeAll = plan.length
           ? closeAllSuggestion(plan, evaluateBank(p.policy, { ...profile, ...closeLoansPatch(profile.loans, plan.map((c) => c.id)) }).best)
           : null;
+        // Joint HLs without the "Co-applicant income OK" tick count full EMI: one more run with the box
+        // ticked gives what this bank would count instead (row hint "Tick … to count 50% of EMI").
+        const jointHl = (profile.loans || []).some(isUntickedJointHl)
+          ? jointHlIfTicked(profile.loans, evaluateBank(p.policy, { ...profile, ...tickJointHlPatch(profile.loans) }))
+          : null;
         return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, bureauTier, salaryBase, productInfo: p.policy?.product_info || null,
           topUpNote: ownBankTopUpNote(p.policy, profile.loans),
           cardRule: cardRuleText(p.policy, result.obligations && result.obligations.cards),
           categoryPick: noListBanks[p.bank_id] ? { options: noListBanks[p.bank_id], value: manualCatByBank[p.bank_id] || '' } : null,
-          closeAll, result };
+          closeAll, jointHl, result };
       } catch (e) {
         return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, salaryBase, error: e.message || String(e) };
       }
@@ -1769,8 +1774,8 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
                 />
                 Co-applicant income OK
               </label>
-              {l.isJoint && l.coApplicantIncomeOk == null && (
-                <div style={{ color: 'var(--warning)', fontWeight: 600, marginTop: '2px' }}>Tick &lsquo;Co-applicant income OK&rsquo; to count 50%</div>
+              {jointHlTickHint(line, entry && entry.jointHl && entry.jointHl[l.id]) && (
+                <div style={{ color: 'var(--warning)', fontWeight: 600, marginTop: '2px' }}>{jointHlTickHint(line, entry.jointHl[l.id])}</div>
               )}
               <label style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px', opacity: l.isJoint ? 1 : 0.5 }}>
                 EMI paid by

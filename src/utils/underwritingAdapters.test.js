@@ -421,7 +421,9 @@ describe('HL joint toggle and EMI payer', () => {
     const joint = apply(hlLoan, hlJointPatch(true));
     const ok = counted(apply(joint, hlIncomeOkPatch(true)));
     expect(ok.amount).toBeLessThan(30000);                                                           // co-applicant income counted
-    expect(counted(apply(joint, hlPayerPatch('both'))).rule).toMatch(/paid by both|Joint HL/);
+    // 7 Dec: "Both" without the tick counts the full EMI; with it, HDFC's 50%.
+    expect(counted(apply(joint, hlPayerPatch('both')))).toEqual({ amount: 30000, rule: "Joint HL — full EMI until 'Co-applicant income OK' is ticked" });
+    expect(counted(apply(apply(joint, hlPayerPatch('both')), hlIncomeOkPatch(true)))).toEqual({ amount: 15000, rule: 'Joint HL paid by both — 50% of EMI' });
   });
 });
 
@@ -1961,4 +1963,58 @@ test('parseAmount: commas, ₹ and spaces are read; empty or junk is null', () =
   const { parseAmount } = require('./underwritingAdapters');
   expect(['63000', '63,000', '₹ 63,000', ' 6,30,000 ', '63000.50', '', 'abc', '1.2.3', null].map(parseAmount))
     .toEqual([63000, 63000, 63000, 630000, 63000.5, null, null, null, null]);
+});
+
+describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 Dec)', () => {
+  const A = require('./underwritingAdapters');
+  const BANKS = { axis: 'axis_bank', bandhan: 'bandhan', chola: 'chola', hdfc: 'hdfc_bank', icici: 'icici', indusind: 'indusind', kotak: 'kotak', lt: 'lt', poonawalla: 'poonawalla_fincorp', tata: 'tata_capital', yes: 'yes' };
+  const CATS = { axis_bank: 'CAT A', bandhan: 'CAT A', chola: 'CAT A', hdfc_bank: 'CAT A', icici: 'Preferred', indusind: 'CAT A', kotak: 'CAT A', lt: 'CAT A', poonawalla_fincorp: 'CAT A', tata_capital: 'CAT A', yes: 'Gold' };
+  const prof = (loans) => ({ netSalary: 150000, grossSalary: 170000, ownHouse: true, cibilScore: 780, city: 'Pune', salaryAccountBank: 'ICICI Bank', cards: [], loans,
+    credit: { enquiryList: [], dpdAccounts: [] }, company: { name: 'X', category: 'CAT A', categoryConfirmed: true, categoriesByBank: CATS, confirmedByBank: {} } });
+  const hl = (o) => ({ id: 'hl', lender: 'SBI', productType: 'HL', outstanding: 3000000, emi: 30000, emisPaid: 24, emisRemaining: 200, isJoint: true, coApplicantIncomeOk: null, hlEmiPaidBy: null, treatment: 'auto', ...o });
+  // Same path as the screen: result line + a ticked run (results memo) → row hint.
+  const hintAt = (policy, loan) => {
+    const profile = prof([loan]);
+    const line = evaluateBank(policy, profile).obligations.loans[0];
+    const ifTicked = A.jointHlIfTicked(profile.loans, evaluateBank(policy, { ...profile, ...A.tickJointHlPatch(profile.loans) }));
+    return { line, hint: A.jointHlTickHint(line, ifTicked && ifTicked.hl) };
+  };
+
+  test('every bank: unticked joint HL counts full EMI; the hint quotes that bank\'s % when ticking lowers it', () => {
+    const seen = {};
+    for (const k of Object.keys(BANKS)) {
+      const policy = require(`./${k}_pl_policy.json`);
+      for (const payer of [null, 'both', 'co_applicant']) {
+        const { line, hint } = hintAt(policy, hl({ hlEmiPaidBy: payer }));
+        expect([k, payer, line.obligation.amount]).toEqual([k, payer, 30000]);
+        expect(line.obligation.rule).toBe("Joint HL — full EMI until 'Co-applicant income OK' is ticked");
+        seen[`${k}/${payer}`] = hint;
+      }
+    }
+    expect(seen['tata/null']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now");
+    expect(seen['yes/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now");
+    expect(seen['hdfc/null']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI — full EMI counted now");
+    expect(seen['hdfc/both']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (paid by both) — full EMI counted now");
+    expect(seen['kotak/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 0% of EMI (co-applicant pays) — full EMI counted now");
+    expect(seen['chola/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 0% of EMI (co-applicant pays) — full EMI counted now");
+    expect(seen['chola/null']).toBeNull();   // Chola: full EMI unless the co-applicant pays — ticking changes nothing
+    // Every bank with a reduction gets a hint (not only some).
+    expect(Object.keys(BANKS).filter((k) => !seen[`${k}/co_applicant`])).toEqual([]);
+  });
+
+  test('ticked or not joint: no hint', () => {
+    const tata = require('./tata_pl_policy.json');
+    expect(hintAt(tata, hl({ coApplicantIncomeOk: true })).hint).toBeNull();
+    expect(hintAt(tata, hl({ isJoint: false })).hint).toBeNull();
+    expect(A.jointHlIfTicked([hl({ isJoint: false })], null)).toBeNull();
+  });
+
+  test('"Yes — co-applicant pays" ticks Joint + Co-applicant income OK + payer together; the reduction applies', () => {
+    const kotak = require('./kotak_pl_policy.json');
+    const solo = hl({ isJoint: false });
+    const patched = A.hlCoApplicantPaysPatch([solo]).loans[0];
+    expect(patched).toMatchObject({ isJoint: true, coApplicantIncomeOk: true, hlEmiPaidBy: 'co_applicant' });
+    const ob = evaluateBank(kotak, prof([patched])).obligations.loans[0].obligation;
+    expect(ob).toEqual({ amount: 0, rule: 'Joint HL paid by co-applicant — 0% of EMI' });
+  });
 });

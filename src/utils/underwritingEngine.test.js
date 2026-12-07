@@ -101,7 +101,7 @@ const iBase = {
   loans: [
     { id: 'bajaj', lender: 'BAJAJ FIN LTD', productType: 'PL', outstanding: 200000, emi: 10000, emisPaid: 7, emisRemaining: 30 },
     { id: 'kb', lender: 'KRAZYBEE SERVICES', productType: 'PL', outstanding: 30000, emi: 5000, emisPaid: 9, emisRemaining: 3 },
-    { id: 'hl', lender: 'SBI', productType: 'HL', emi: 20000, isJoint: true, hlEmiPaidBy: 'co_applicant' },
+    { id: 'hl', lender: 'SBI', productType: 'HL', emi: 20000, isJoint: true, hlEmiPaidBy: 'co_applicant', coApplicantIncomeOk: true },
   ],
   cards: [{ issuer: 'AXIS BANK', outstanding: 50000, paidBeforeLoginWithProof: 50000 }, { issuer: 'ICICI BANK', outstanding: 20000, paidBeforeLoginWithProof: 20000 }],
   credit: { enquiries90d: 4 },
@@ -229,7 +229,7 @@ test('Kotak: HL obligated gives FOIR 75%, scorecard Red declines, 30-day enquiry
   const kBase = { ...base, company: { categoriesByBank: { kotak: 'CAT A' } }, credit: { enquiryList: [] } };
   const r = evaluateBank(kotak, kBase);           // HL 25,000 counted in full, salary 1L
   expect(r.foirPct).toBe(75);
-  const coPays = evaluateBank(kotak, { ...kBase, loans: kBase.loans.map((l) => (l.id === 'hl' ? { ...l, isJoint: true, hlEmiPaidBy: 'co_applicant' } : l)) });
+  const coPays = evaluateBank(kotak, { ...kBase, loans: kBase.loans.map((l) => (l.id === 'hl' ? { ...l, isJoint: true, hlEmiPaidBy: 'co_applicant', coApplicantIncomeOk: true } : l)) });
   expect(coPays.foirPct).toBe(70);
   expect(evaluateBank(kotak, { ...kBase, scorecardByBank: { kotak: 'Red' } }).status).toBe('NOT_ELIGIBLE');
   const enq = Array.from({ length: 7 }, (_, i) => ({ lender: 'X', product: 'Personal Loan', daysAgo: 3 + i }));
@@ -554,7 +554,7 @@ test('Yes Bank: bureau tier FOIR/multiplier grids, HL-only multiplier base, rack
   const s = evaluateBank(yes, p({ netSalary: 50000, company: { categoriesByBank: { yes: 'Silver Neo' } }, credit: { enquiryList: [], servedLoanAmount: 600000 } }));
   expect(s.foirPct).toBe(60);
   // multiplier base (25 Nov 2026): salary minus ALL obligations (HL 50% joint = 10,000 + PL 10,000)
-  const hl = evaluateBank(yes, p({ netSalary: 120000, loans: [{ id: 'hl', lender: 'SBI', productType: 'HL', emi: 20000, emisPaid: 30, emisRemaining: 200, isJoint: true }, { id: 'pl', lender: 'XYZ', productType: 'PL', outstanding: 100000, emi: 10000, emisPaid: 2, emisRemaining: 20 }] }));
+  const hl = evaluateBank(yes, p({ netSalary: 120000, loans: [{ id: 'hl', lender: 'SBI', productType: 'HL', emi: 20000, emisPaid: 30, emisRemaining: 200, isJoint: true, coApplicantIncomeOk: true }, { id: 'pl', lender: 'XYZ', productType: 'PL', outstanding: 100000, emi: 10000, emisPaid: 2, emisRemaining: 20 }] }));
   expect(hl.best.methods.find((m) => m.key === 'multiplier').amount).toBe((120000 - 10000 - 10000) * 30);
   // rates: Pune tier 1, loan under 10L, CIBIL 730+
   const r = evaluateBank(yes, p({ netSalary: 40000, loans: [{ id: 'x', lender: 'SBI', productType: 'HL', emi: 12000, emisPaid: 30, emisRemaining: 200 }] }));
@@ -571,7 +571,7 @@ test('Yes Bank: bureau tier FOIR/multiplier grids, HL-only multiplier base, rack
 });
 
 test('Joint home loan paid by both: 50% (IndusInd 100%, Yes 50% whoever pays)', () => {
-  const hl = { id: 'hl', lender: 'AXIS BANK', productType: 'HL', outstanding: 13142198, emi: 118041, emisPaid: 18, emisRemaining: 196, isJoint: true, hlEmiPaidBy: 'both' };
+  const hl = { id: 'hl', lender: 'AXIS BANK', productType: 'HL', outstanding: 13142198, emi: 118041, emisPaid: 18, emisRemaining: 196, isJoint: true, hlEmiPaidBy: 'both', coApplicantIncomeOk: true };
   const o = (pol, cat) => evaluateBank(pol, { ...base, netSalary: 300000, loans: [hl], cards: [], cibilScore: 780,
     company: { categoriesByBank: { [pol.bank_id || 'hdfc_bank']: cat } }, credit: { enquiryList: [] } }).obligations.loans[0].obligation.amount;
   expect(o(policy, 'CAT A')).toBeCloseTo(59020.5);
@@ -1024,4 +1024,18 @@ test('Chola: gross salary missing → warning; with gross ₹63,000 the SBI card
   expect(allKept.obligations.cards.amount).toBeCloseTo(204080 * 0.05, 0);   // ₹2,04,080 > 3 × ₹63,000 → 5%
   const twoLeft = evaluateBank(chola, pr({ grossSalary: 63000, cards: cards.slice(0, 2) }));
   expect(twoLeft.obligations.cards.amount).toBe(0);                          // ₹25,325 within ₹1,89,000 → ₹0
+});
+
+test('Joint home loan (7 Dec 2026): full EMI until "Co-applicant income OK" is ticked, at every bank', () => {
+  const hl = (o) => ({ id: 'hl', lender: 'ICICI BANK', productType: 'HL', outstanding: 1613354, emi: 14625, emisPaid: 66, emisRemaining: 198, isJoint: true, ...o });
+  const counted = (pol, loan) => evaluateBank(pol, { ...base, netSalary: 100000, cards: [], cibilScore: 770, city: 'Pune',
+    company: { category: 'CAT A', categoryConfirmed: true, categoriesByBank: { tata_capital: 'CAT A', yes: 'CAT A', kotak: 'CAT A' } }, loans: [loan] }).obligations.loans[0].obligation;
+  for (const pol of [tata, yes, kotak, policy]) {
+    const off = counted(pol, hl({}));
+    expect(off.amount).toBe(14625);
+    expect(off.rule).toMatch(/full EMI until 'Co-applicant income OK' is ticked/);
+  }
+  expect(counted(tata, hl({ coApplicantIncomeOk: true })).amount).toBeCloseTo(7312.5, 1);   // Tata / Yes: 50% whoever pays
+  expect(counted(kotak, hl({ coApplicantIncomeOk: true })).amount).toBeCloseTo(7312.5, 1);
+  expect(counted(kotak, hl({ coApplicantIncomeOk: true, hlEmiPaidBy: 'co_applicant' })).amount).toBe(0);
 });
