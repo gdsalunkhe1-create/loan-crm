@@ -1570,6 +1570,8 @@ const TYPE_LABELS = {
   PL: 'PL', BL: 'BL', BL_SECURED: 'BL (secured)', CONSUMER: 'CD', HL: 'HL', GOLD: 'GOLD', OD: 'OD',
   KCC: 'KCC', AUTO: 'Auto', EDU: 'EDU', CARD_LOAN: 'Card loan', OTHER: 'Other',
 };
+// Tooltip on "Co-applicant income OK" (joint home loan rows).
+const CO_APPLICANT_OK_TIP = 'Spouse / co-applicant with good income and obligations within FOIR';
 const TREATMENTS = [['auto', 'Auto'], ['bt', 'BT'], ['obligate', 'Obligate'], ['closed', 'Closed before login (proof)']];
 const tenureLabel = (m) => (m % 12 === 0 ? `${m / 12} year${m === 12 ? '' : 's'}` : `${m} months`);
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
@@ -1763,7 +1765,7 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
               </label>
               <label
                 style={{ display: 'flex', alignItems: 'flex-start', gap: '3px', marginTop: '2px', opacity: l.isJoint ? 1 : 0.5, cursor: l.isJoint ? 'pointer' : 'not-allowed' }}
-                title={l.isJoint ? undefined : 'Tick Joint first'}
+                title={l.isJoint ? CO_APPLICANT_OK_TIP : 'Tick Joint first'}
               >
                 <input
                   type="checkbox"

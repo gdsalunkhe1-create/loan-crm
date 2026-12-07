@@ -12,7 +12,7 @@
     "LNT FIN"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v6-2026-12-02",
+  "policy_version": "v7-2026-12-07",
   "sources": {
     "rules": "L&T PL policy flyer + Other Income page + Gauri's template, 21 Oct 2026"
   },
@@ -612,9 +612,12 @@
     },
     "home_loan_joint": {
       "paid_by_co_applicant_pct": 0,
-      "pct_of_emi": 50,
-      "rule": "100% if applicant pays; 50% if applicant transfers funds (shared); 0 if co-applicant pays within co-applicant's own eligibility",
-      "both_pct": 50
+      "pct_of_emi": 100,
+      "rule": "Applicant pays 100%; shared 100%; co-applicant pays 0%",
+      "both_pct": 100,
+      "applicant_pays_pct": 100,
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'",
+      "updated": "Gauri, 7 Dec 2026"
     },
     "loan_with_emis_remaining_lte": 3
   },

@@ -6,7 +6,7 @@
     "YESBANK"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v5-2026-12-02",
+  "policy_version": "v6-2026-12-07",
   "sources": {
     "rules": "Gauri's Yes Bank template + FOIR/multiplier annexure + PL pricing Nov'26, 3 Nov 2026"
   },
@@ -1605,7 +1605,9 @@
     "pct_note": "OD: 'EMI as per 1 lakh EMI' — 2.2% of outstanding used (≈ EMI per lakh) — TO CONFIRM",
     "home_loan_joint": {
       "joint_pct": 50,
-      "rule": "Joint HL 50% whoever pays"
+      "rule": "Joint HL 50% whoever pays",
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'",
+      "updated": "Gauri, 7 Dec 2026"
     },
     "loan_with_emis_remaining_lte": 5
   },

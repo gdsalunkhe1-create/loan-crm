@@ -799,17 +799,16 @@ export function jointHlIfTicked(loans, tickedResult) {
   (tickedResult.obligations.loans || []).forEach((ln) => { if (ids.has(ln.id)) out[ln.id] = { amount: ln.obligation.amount, rule: ln.obligation.rule }; });
   return out;
 }
-// Amber hint under an unticked joint HL row, from the selected bank's engine lines:
-// "Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now".
-// null when the box is ticked, or ticking wouldn't lower the EMI at this bank (e.g. Chola, applicant pays).
+// Amber hint under an unticked joint HL row, from the selected bank's engine lines for the row's
+// "EMI paid by": "Tick 'Co-applicant income OK' to count 50%" (Poonawalla, co-applicant pays).
+// null when the box is ticked, or that bank would still count 100% (e.g. Axis / Chola, applicant pays).
 export function jointHlTickHint(line, ifTicked) {
   if (!line || !JOINT_HL_UNTICKED_RE.test((line.obligation && line.obligation.rule) || '')) return null;
   if (!ifTicked || !(ifTicked.amount < line.obligation.amount)) return null;
   const r = ifTicked.rule || '';
   const m = r.match(/(\d+(?:\.\d+)?)% of EMI/);
   if (!m) return null;
-  const who = /whoever pays/.test(r) ? ' (whoever pays)' : /paid by co-applicant/.test(r) ? ' (co-applicant pays)' : /paid by both/.test(r) ? ' (paid by both)' : '';
-  return `Tick 'Co-applicant income OK' to count ${m[1]}% of EMI${who} — full EMI counted now`;
+  return `Tick 'Co-applicant income OK' to count ${m[1]}%`;
 }
 
 export function hlCoApplicantPaysPatch(loans) {

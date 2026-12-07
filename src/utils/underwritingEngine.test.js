@@ -1039,3 +1039,16 @@ test('Joint home loan (7 Dec 2026): full EMI until "Co-applicant income OK" is t
   expect(counted(kotak, hl({ coApplicantIncomeOk: true })).amount).toBeCloseTo(7312.5, 1);
   expect(counted(kotak, hl({ coApplicantIncomeOk: true, hlEmiPaidBy: 'co_applicant' })).amount).toBe(0);
 });
+
+test('Joint home loan per bank (7 Dec 2026): applicant / both / co-applicant pays, with "Co-applicant income OK" ticked', () => {
+  const hl = (payer) => ({ id: 'hl', lender: 'SBI', productType: 'HL', outstanding: 2000000, emi: 20000, emisPaid: 30, emisRemaining: 200,
+    isJoint: true, coApplicantIncomeOk: true, hlEmiPaidBy: payer });
+  const pct = (pol, payer) => Math.round(100 * evaluateBank(pol, { ...base, netSalary: 120000, cards: [], cibilScore: 770, city: 'Pune', ownHouse: true,
+    company: { category: 'CAT A', categoryConfirmed: true, categoriesByBank: { [pol.bank_id]: 'CAT A' } }, loans: [hl(payer)] }).obligations.loans[0].obligation.amount / 20000);
+  const table = Object.fromEntries([['hdfc', policy], ['icici', icici], ['kotak', kotak], ['indusind', indusind], ['axis', axis], ['yes', yes],
+    ['bandhan', bandhan], ['lt', lt], ['tata', tata], ['pfl', pfl], ['chola', chola]].map(([k, pol]) => [k, ['applicant', 'both', 'co_applicant'].map((x) => pct(pol, x))]));
+  expect(table).toEqual({
+    hdfc: [50, 50, 50], icici: [50, 50, 0], kotak: [50, 50, 0], indusind: [100, 50, 0], axis: [100, 100, 0], yes: [50, 50, 50],
+    bandhan: [50, 50, 0], lt: [100, 100, 0], tata: [50, 50, 50], pfl: [100, 50, 50], chola: [100, 100, 0],
+  });
+});

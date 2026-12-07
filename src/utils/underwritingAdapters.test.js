@@ -1980,26 +1980,33 @@ describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 D
     return { line, hint: A.jointHlTickHint(line, ifTicked && ifTicked.hl) };
   };
 
-  test('every bank: unticked joint HL counts full EMI; the hint quotes that bank\'s % when ticking lowers it', () => {
-    const seen = {};
-    for (const k of Object.keys(BANKS)) {
+  // Counted % with the tick — Applicant pays / Both / Co-applicant pays (Gauri, 7 Dec 2026). Without it: 100 everywhere.
+  const TABLE = { hdfc: [50, 50, 50], icici: [50, 50, 0], kotak: [50, 50, 0], indusind: [100, 50, 0], axis: [100, 100, 0], yes: [50, 50, 50],
+    bandhan: [50, 50, 0], lt: [100, 100, 0], tata: [50, 50, 50], poonawalla: [100, 50, 50], chola: [100, 100, 0] };
+  const PAYERS = ['applicant', 'both', 'co_applicant'];
+
+  test('every bank × payer: unticked = 100% (no reduction), hint quotes the table %, no hint when it is 100', () => {
+    let checked = 0;
+    for (const k of Object.keys(TABLE)) {
       const policy = require(`./${k}_pl_policy.json`);
-      for (const payer of [null, 'both', 'co_applicant']) {
+      PAYERS.forEach((payer, i) => {
+        checked += 1;
         const { line, hint } = hintAt(policy, hl({ hlEmiPaidBy: payer }));
         expect([k, payer, line.obligation.amount]).toEqual([k, payer, 30000]);
         expect(line.obligation.rule).toBe("Joint HL — full EMI until 'Co-applicant income OK' is ticked");
-        seen[`${k}/${payer}`] = hint;
-      }
+        const pct = TABLE[k][i];
+        const ticked = evaluateBank(policy, prof([hl({ hlEmiPaidBy: payer, coApplicantIncomeOk: true })])).obligations.loans[0].obligation.amount;
+        expect([k, payer, Math.round(ticked / 300)]).toEqual([k, payer, pct]);
+        expect([k, payer, hint]).toEqual([k, payer, pct === 100 ? null : `Tick 'Co-applicant income OK' to count ${pct}%`]);
+      });
     }
-    expect(seen['tata/null']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now");
-    expect(seen['yes/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now");
-    expect(seen['hdfc/null']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI — full EMI counted now");
-    expect(seen['hdfc/both']).toBe("Tick 'Co-applicant income OK' to count 50% of EMI (paid by both) — full EMI counted now");
-    expect(seen['kotak/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 0% of EMI (co-applicant pays) — full EMI counted now");
-    expect(seen['chola/co_applicant']).toBe("Tick 'Co-applicant income OK' to count 0% of EMI (co-applicant pays) — full EMI counted now");
-    expect(seen['chola/null']).toBeNull();   // Chola: full EMI unless the co-applicant pays — ticking changes nothing
-    // Every bank with a reduction gets a hint (not only some).
-    expect(Object.keys(BANKS).filter((k) => !seen[`${k}/co_applicant`])).toEqual([]);
+    expect(checked).toBe(33);   // 11 banks × 3 payers, none skipped
+  });
+
+  test('the example: Poonawalla, co-applicant pays → "Tick \'Co-applicant income OK\' to count 50%"', () => {
+    const pfl = require('./poonawalla_pl_policy.json');
+    expect(hintAt(pfl, hl({ hlEmiPaidBy: 'co_applicant' })).hint).toBe("Tick 'Co-applicant income OK' to count 50%");
+    expect(hintAt(pfl, hl({ hlEmiPaidBy: 'applicant' })).hint).toBeNull();   // 100% at Poonawalla when the applicant pays
   });
 
   test('ticked or not joint: no hint', () => {

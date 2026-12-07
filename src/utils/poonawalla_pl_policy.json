@@ -8,7 +8,7 @@
     "PFL"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v6-2026-12-02",
+  "policy_version": "v7-2026-12-07",
   "sources": {
     "rules": "Gauri's template + Poonawalla FOIR norms, rate grid, policy norms update (proposed), 5 Nov 2026",
     "policy_norms_update": "Poonawalla \"Policy Norms Update\" flyer, 20 Nov 2026"
@@ -1954,11 +1954,13 @@
     },
     "pct_note": "TO CONFIRM",
     "home_loan_joint": {
-      "paid_by_co_applicant_pct": 0,
+      "paid_by_co_applicant_pct": 50,
       "co_applicant_needs_ok": true,
-      "pct_of_emi": 50,
       "both_pct": 50,
-      "rule": "0 if co-applicant pays and co-applicant's obligations are under 70%; otherwise 50%"
+      "rule": "Applicant pays 100%; shared 50%; co-applicant pays 50%",
+      "applicant_pays_pct": 100,
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'",
+      "updated": "Gauri, 7 Dec 2026"
     }
   },
   "hard_rejects": [

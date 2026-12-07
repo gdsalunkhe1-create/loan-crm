@@ -127,11 +127,25 @@ test('joint HL row: amber "Tick … to count" hint from the selected bank, gone 
   fireEvent.click(await screen.findByText('Test Customer'));
   await screen.findByText('Net monthly salary (₹)');
   typeInto(screen.getByPlaceholderText('From payslip'), '150000');
-  const hint = "Tick 'Co-applicant income OK' to count 50% of EMI (whoever pays) — full EMI counted now";
+  const hint = "Tick 'Co-applicant income OK' to count 50%";
   expect(await screen.findByText(hint)).toBeInTheDocument();
   const row = screen.getByDisplayValue('SBI').closest('tr');
   expect(within(row).getByText("Joint HL — full EMI until 'Co-applicant income OK' is ticked")).toBeInTheDocument();
   fireEvent.click(within(row).getByLabelText('Co-applicant income OK'));
   await waitFor(() => expect(screen.queryByText(hint)).toBeNull());
   expect(within(row).getByText('Joint HL — 50% of EMI (whoever pays)')).toBeInTheDocument();
+});
+
+test('"Co-applicant income OK" box has the tooltip', async () => {
+  setResults({
+    underwriting_policies: { data: [{ bank_id: 'tata_capital', version: 't', policy: require('../../utils/tata_pl_policy.json') }], error: null },
+    customer_cibil_data: { data: { ...CIBIL_ROW, accounts: [{ loanType: 'Housing Loan', bankName: 'SBI', outstanding: 3000000, loanAmount: 3500000, emi: 30000,
+      openDate: '01/01/2022', status: 'Active', ownership: 'Joint' }] }, error: null },
+  });
+  render(<UnderwritingDesk userId="u1" orgId="o1" />);
+  typeInto(screen.getByPlaceholderText('Search customer name…'), 'Test');
+  await act(async () => { jest.advanceTimersByTime(400); });
+  fireEvent.click(await screen.findByText('Test Customer'));
+  const box = await screen.findByLabelText('Co-applicant income OK');
+  expect(box.closest('label')).toHaveAttribute('title', 'Spouse / co-applicant with good income and obligations within FOIR');
 });

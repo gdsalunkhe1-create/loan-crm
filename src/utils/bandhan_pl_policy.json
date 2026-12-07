@@ -5,7 +5,7 @@
     "BANDHAN"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v11-2026-12-02",
+  "policy_version": "v12-2026-12-07",
   "sources": {
     "rules": "Bandhan salaried policy one-pager (Nov 2026) + banker answers 28 Oct + pricing grid 1 Oct 2026"
   },
@@ -852,8 +852,11 @@
     "home_loan_joint": {
       "paid_by_co_applicant_pct": 0,
       "pct_of_emi": 50,
-      "rule": "0 if co-applicant pays and earns enough; 50% if applicant pays",
-      "both_pct": 50
+      "rule": "Applicant pays 50%; both 50%; co-applicant pays 0%",
+      "both_pct": 50,
+      "applicant_pays_pct": 50,
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'",
+      "updated": "Gauri, 7 Dec 2026"
     },
     "loan_with_emis_remaining_lte": 6
   },

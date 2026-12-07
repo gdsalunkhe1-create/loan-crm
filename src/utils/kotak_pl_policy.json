@@ -5,7 +5,7 @@
     "KOTAK"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v14-2026-12-02",
+  "policy_version": "v15-2026-12-07",
   "sources": {
     "rules": "Gauri's policy notes, 17 Oct 2026; multiplier grid to follow"
   },
@@ -490,8 +490,11 @@
     "home_loan_joint": {
       "paid_by_co_applicant_pct": 0,
       "pct_of_emi": 50,
-      "rule": "Joint HL 50% if co-applicant earns enough; 0 if the co-applicant pays the EMI",
-      "both_pct": 50
+      "rule": "Joint 50%; co-applicant pays 0%; both 50%",
+      "both_pct": 50,
+      "applicant_pays_pct": 50,
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'",
+      "updated": "Gauri, 7 Dec 2026"
     },
     "loan_with_emis_remaining_lte": 2,
     "payment_before_login": "Loan closure accepted before or after login (subject to closure); not for credit cards"
