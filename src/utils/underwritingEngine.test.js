@@ -1007,3 +1007,21 @@ test('Chola cards (7 Dec 2026): cards under ₹50,000 not in BT; card BT limit i
   expect(low.warnings.join()).toMatch(/SBI CARD: marked BT but ₹1,78,755 is above Chola's card BT limit \(3 × gross salary = ₹1,65,000\)/);
   expect(low.warnings.join()).not.toMatch(/can't all be taken together/);   // only the card's own message
 });
+
+test('Chola: gross salary missing → warning; with gross ₹63,000 the SBI card goes in BT and the other cards count ₹0', () => {
+  const cards = [{ id: 'ax1', issuer: 'AXIS BANK', outstanding: 22824 }, { id: 'ax2', issuer: 'AXIS BANK', outstanding: 2501 },
+    { id: 'sbi', issuer: 'SBI CARD', outstanding: 178755, treatment: 'bt' }];
+  const pr = (o) => ({ netSalary: 59000, ownHouse: true, cibilScore: 770, city: 'Pune', credit: {}, cards,
+    company: { categoriesByBank: { chola: 'CAT A' } }, loans: [], ...o });
+  const noGross = evaluateBank(chola, pr({}));
+  expect(noGross.warnings.join()).toMatch(/Gross salary not entered — Chola checks cards against gross salary/);
+  expect(noGross.best.btCards).toEqual([]);
+  const r = evaluateBank(chola, pr({ grossSalary: 63000 }));
+  expect(r.warnings.join()).not.toMatch(/Gross salary not entered/);
+  expect(r.best.btCards).toEqual(['sbi']);
+  expect(r.best.obligation ?? r.best.obl ?? 0).toBeDefined();
+  const allKept = evaluateBank(chola, pr({ grossSalary: 63000, cards: cards.map((c) => ({ ...c, treatment: 'obligate' })) }));
+  expect(allKept.obligations.cards.amount).toBeCloseTo(204080 * 0.05, 0);   // ₹2,04,080 > 3 × ₹63,000 → 5%
+  const twoLeft = evaluateBank(chola, pr({ grossSalary: 63000, cards: cards.slice(0, 2) }));
+  expect(twoLeft.obligations.cards.amount).toBe(0);                          // ₹25,325 within ₹1,89,000 → ₹0
+});

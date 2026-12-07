@@ -1887,6 +1887,7 @@ describe('Card BT (Chola case, 7 Dec): ₹50K card minimum, gross-salary card BT
     const r = evaluateBank(chola, prof([sbi]));
     const w = 'SBI CARD: marked BT but ₹1,78,755 is above Chola\'s card BT limit (3 × gross salary = ₹1,65,000) — kept as obligation';
     expect(r.warnings).toContain(w);
+    expect(r.warnings.join()).not.toMatch(/can't all be taken together/);   // only the card's own message
     expect(A.cardTreatmentNote(sbi, r, chola.bank)).toEqual({ tone: 'red', text: `Not taken in BT by Chola — ${w}` });
     // Another card on the same case doesn't pick up SBI's warning.
     const hdfcCard = { id: 'c2', issuer: 'HDFC CARD', limit: 100000, outstanding: 90000, treatment: 'bt' };
@@ -1901,5 +1902,57 @@ describe('Card BT (Chola case, 7 Dec): ₹50K card minimum, gross-salary card BT
     expect(A.isBtCard(r.best, 'c3')).toBe(false);
     expect(r.notes).toContain('Cards under ₹50,000 outstanding are not taken in BT at Chola');
     expect(A.cardTreatmentNote(small, r, chola.bank).text).toMatch(/^Not taken in BT by Chola — AXIS CARD: marked BT but Chola takes cards only from ₹50,000 outstanding/);
+  });
+});
+
+describe('Manual gross salary (Chola card rules, 7 Dec)', () => {
+  const A = require('./underwritingAdapters');
+  const chola = require('./chola_pl_policy.json');
+  const cards = [{ id: 'ax1', issuer: 'AXIS BANK', outstanding: 22824 }, { id: 'ax2', issuer: 'AXIS BANK', outstanding: 2501 },
+    { id: 'sbi', issuer: 'SBI CARD', outstanding: 178755, treatment: 'bt' }];
+  const draft = { netSalary: 59000, netSalarySource: null, grossSalary: null, grossSalarySource: null, ownHouse: true, cibilScore: 770, city: 'Pune', credit: {}, cards, loans: [] };
+  const run = (d) => evaluateBank(chola, { ...d, company: { name: 'X', category: 'CAT A', categoryConfirmed: true, categoriesByBank: { chola: 'CAT A' }, confirmedByBank: {} } });
+
+  test('gross typed by hand reaches profile.grossSalary; payslip upload keeps it; payslip gross used only when nothing typed', () => {
+    const typed = { ...draft, grossSalary: 63000, grossSalarySource: null };   // what the field's onChange patches
+    expect(A.mergeGrossSalary(typed, { grossSalary: 61000, grossSalarySource: 'payslip' })).toEqual({ grossSalary: 63000, grossSalarySource: null });
+    expect(A.mergeGrossSalary({ ...draft, grossSalary: 61000, grossSalarySource: 'payslip' }, { grossSalary: 62000, grossSalarySource: 'payslip' }))
+      .toEqual({ grossSalary: 62000, grossSalarySource: 'payslip' });
+    expect(A.mergeGrossSalary({ ...draft, grossSalary: 61000, grossSalarySource: 'payslip' }, { grossSalary: null, grossSalarySource: null }))
+      .toEqual({ grossSalary: null, grossSalarySource: null });   // payslip removed
+    expect(A.mergeGrossSalary(draft, { grossSalary: 61000, grossSalarySource: 'payslip' })).toEqual({ grossSalary: 61000, grossSalarySource: 'payslip' });
+    const r = run(typed);
+    expect(r.warnings.join()).not.toMatch(/Gross salary not entered/);
+    expect(r.best.btCards).toEqual(['sbi']);   // 3 × ₹63,000 = ₹1,89,000 ≥ ₹1,78,755 (3 × net ₹1,77,000 would refuse it)
+  });
+
+  test('net ₹59,000 / gross ₹63,000: Chola takes SBI in BT, the other two cards count ₹0 (card rows + BT summary)', () => {
+    const r = run({ ...draft, grossSalary: 63000 });
+    expect(r.best.obligations).toBe(0);
+    const calc = A.cardCalcForBest(r);
+    expect(calc.amount).toBe(0);
+    expect(calc.total).toBe(22824 + 2501);
+    for (const c of cards.slice(0, 2)) {
+      expect(A.cardCountedShare(calc, c.id)).toBeNull();   // card row shows 0
+      expect(A.cardReason(calc, c)).toBe('Not counted — total below salary');
+    }
+    const sum = A.btSummary(r, [], cards, r.best.eligibleAmount);
+    expect(sum.rows.bt.map((x) => x.id)).toEqual(['sbi']);
+    expect(sum.rows.bt[0].emi).toBeCloseTo(178755 * 0.05, 2);   // EMI freed = what SBI counted before the BT
+    expect(sum.rows.obligated).toEqual([]);
+    expect(sum.rows.notCounted.map((x) => x.id)).toEqual(['ax1', 'ax2']);
+    expect(sum.totals.obligations).toBe(0);
+    // Without card BT nothing changes: the before-BT calculation is used as is.
+    const kept = run({ ...draft, grossSalary: 63000, cards: cards.map((c) => ({ ...c, treatment: 'obligate' })) });
+    expect(A.cardCalcForBest(kept)).toBe(kept.obligations.cards);
+  });
+
+  test('no gross: amber warning links to the Gross salary field; gross below net hint', () => {
+    const r = run(draft);
+    const w = r.warnings.find((x) => A.warningField(x) === 'gross');
+    expect(w).toBe('Gross salary not entered — Chola checks cards against gross salary; net salary used for now (enter gross salary)');
+    expect(A.grossBelowNet({ netSalary: 59000, grossSalary: 55000 })).toBe(true);
+    expect(A.grossBelowNet({ netSalary: 59000, grossSalary: 63000 })).toBe(false);
+    expect(A.grossBelowNet({ netSalary: 59000, grossSalary: null })).toBe(false);
   });
 });

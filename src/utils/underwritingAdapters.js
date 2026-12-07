@@ -571,8 +571,18 @@ export function goodProfileWhyText(gp, choice) {
 export function warningField(w) {
   if (/^City not entered — .*city cap not applied/.test(w || '')) return 'city';
   if (/own house proof \(OHP\) is mandatory/.test(w || '')) return 'ownHouse';
+  if (/^Gross salary not entered — /.test(w || '')) return 'gross';
   return null;
 }
+
+// Gross salary after a payslip upload / removal: a figure the agent typed (source null) wins over the payslip;
+// otherwise the payslip's gross (or nothing once the payslips are gone).
+export function mergeGrossSalary(prev, fresh) {
+  if (prev && prev.grossSalary != null && !prev.grossSalarySource) return { grossSalary: prev.grossSalary, grossSalarySource: null };
+  return { grossSalary: fresh.grossSalary ?? null, grossSalarySource: fresh.grossSalarySource ?? null };
+}
+// Amber hint under the field: gross below net is almost always a typo.
+export const grossBelowNet = (draft) => !!(draft && draft.grossSalary > 0 && draft.netSalary > 0 && draft.grossSalary < draft.netSalary);
 
 // HDFC good profile (best.upside = the FOIR figure when the multiplier is lower):
 // "Good profile: up to ₹X (EMI ₹Y, 6 years) — confirm with HDFC"
@@ -887,6 +897,22 @@ export function cardOutstandingPatch(card, outstanding) {
   return card.action === 'close' ? { outstanding, paidBeforeLoginWithProof: outstanding } : { outstanding };
 }
 
+// Card calculation for the bank's best plan. result.obligations.cards is the before-BT view (every card's
+// outstanding in the total); once the plan takes cards in BT, the bank re-checks only the cards left
+// (Chola: ₹25,325 left within 3 × gross → ₹0). The engine's plan total is loans left + cards left, so the
+// cards-left amount = best.obligations − obligations of the loans not taken in BT.
+export function cardCalcForBest(result) {
+  const calc = result && result.obligations && result.obligations.cards;
+  const best = result && result.best;
+  if (!calc || !best || !(best.btCards || []).length) return calc || null;
+  const btIds = new Set(best.bt || []);
+  const btCards = new Set(best.btCards);
+  const loansLeft = (result.obligations.loans || []).filter((l) => !btIds.has(l.id)).reduce((s, l) => s + ((l.obligation && l.obligation.amount) || 0), 0);
+  const amount = Math.max(0, Math.round(((best.obligations || 0) - loansLeft) * 100) / 100);
+  const total = (calc.lines || []).filter((l) => !btCards.has(l.id)).reduce((s, l) => s + (l.remaining || 0), 0);
+  return { ...calc, amount, total, afterCardBt: true };
+}
+
 // This card's share of the bank's counted CC obligation (null when cards aren't counted).
 export function cardCountedShare(cardCalc, cardId) {
   if (!cardCalc || !(cardCalc.amount > 0) || !(cardCalc.total > 0)) return null;
@@ -1028,7 +1054,7 @@ export function btSummary(result, loans, cards, eligible) {
   const ob = result && result.obligations;
   if (!best || !ob) return null;
   const loanLines = ob.loans || [];
-  const cardCalc = ob.cards || null;
+  const cardCalc = cardCalcForBest(result);
   const btSet = new Set(best.bt || []);
   const btCardSet = new Set(best.btCards || []);
   const rows = { bt: [], closed: [], obligated: [], notCounted: [] };
@@ -1049,15 +1075,18 @@ export function btSummary(result, loans, cards, eligible) {
   });
 
   const perRupee = cardCalc && cardCalc.amount > 0 && cardCalc.total > 0 ? cardCalc.amount / cardCalc.total : 0;
+  // A BT card frees what it counted before the BT (the before-BT card calculation).
+  const before = ob.cards || null;
+  const perRupeeBefore = before && before.amount > 0 && before.total > 0 ? before.amount / before.total : 0;
   (cards || []).forEach((c) => {
     const line = cardCalc && (cardCalc.lines || []).find((x) => x.id === c.id);
     const paid = line ? line.paid : 0;
     const left = line ? line.remaining : Math.max(0, (c.outstanding || 0) - (c.paidBeforeLoginWithProof || 0));
     const name = c.issuer || 'Card';
-    if (paid > 0) rows.closed.push({ id: c.id, name: `${name} (card)`, amount: paid, emi: paid * perRupee, card: true });
+    if (paid > 0) rows.closed.push({ id: c.id, name: `${name} (card)`, amount: paid, emi: paid * perRupeeBefore, card: true });
     if (!(left > 0)) return;
     const share = left * perRupee;
-    if (btCardSet.has(c.id)) rows.bt.push({ id: c.id, name: `${name} (card)`, pos: left, emi: share, card: true });
+    if (btCardSet.has(c.id)) rows.bt.push({ id: c.id, name: `${name} (card)`, pos: left, emi: left * perRupeeBefore, card: true });
     else if (share > 0) rows.obligated.push({ id: c.id, name: `${name} (card)`, emi: share, rule: cardReason(cardCalc, c), card: true });
     else rows.notCounted.push({ id: c.id, name: `${name} (card)`, why: cardReason(cardCalc, c), card: true });
   });

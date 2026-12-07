@@ -25,7 +25,7 @@ import {
   extractEmployerName, treatmentChoice, treatmentPatch, loanReason, isBtCard, btChipText, rateAddOnLine, riskSegmentPatch, hlJointPatch, hlIncomeOkPatch, hlPayerPatch,
   cardOutstandingPatch, cardCountedShare, isZeroBalanceLoan, loanNeedsEmi, emiLooksTooLow, ownBankEnquiries, plEnquiries90d,
   scorecardPatch, scorecardTone, isClosureNote, closureLineText, visibleClosurePlan, rankResults, pickedFirst, closeLoansPatch, closeAllSuggestion,
-  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
+  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, mergeGrossSalary, grossBelowNet, cardCalcForBest, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
   isUnlistedFor, searchedIncorporationYear, BUREAU_TIERS, bureauTierLabel, bureauTierPatch, cardReason, isZeroBalanceCard, isBulletLoan, bulletNote, termEmiTotal,
   countedObligationsTotal, sameCompany, isExactMatch, uniqueCompanyNames,
   isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, bankAskChips, topUpLoanNote, ownBankTopUpNote,
@@ -113,7 +113,7 @@ function mergeDraft(prev, changed, sources) {
     return {
       ...prev, netSalary: fresh.netSalary, netSalarySource: fresh.netSalarySource,
       variablePayMonthly: fresh.variablePayMonthly, variablePaySource: fresh.variablePaySource,
-      grossSalary: fresh.grossSalary, grossSalarySource: fresh.grossSalarySource,
+      ...mergeGrossSalary(prev, fresh),   // a gross the agent typed is kept
     };
   }
   return prev;
@@ -1401,6 +1401,7 @@ function IncomePanel({ draft, patchDraft, payslips }) {
         <div>
           <label style={S.label}>Gross monthly salary (₹)</label>
           <input
+            id={FIELD_IDS.gross}
             style={inp}
             type="number"
             value={draft.grossSalary ?? ''}
@@ -1410,7 +1411,10 @@ function IncomePanel({ draft, patchDraft, payslips }) {
           {draft.grossSalarySource === 'payslip' && (
             <div style={{ ...S.hint, color: 'var(--warning)', fontWeight: 600 }}>From payslip — confirm</div>
           )}
-          <div style={S.hint}>Bandhan checks its minimum salary on gross.</div>
+          {grossBelowNet(draft) && (
+            <div style={{ ...S.hint, color: 'var(--warning)', fontWeight: 600 }}>Gross is below net salary — check the figure</div>
+          )}
+          <div style={S.hint}>Bandhan checks its minimum salary on gross; Chola checks credit cards against 3 × gross.</div>
         </div>
         <div>
           <label style={S.label}>Variable pay in net salary (₹/month)</label>
@@ -1630,7 +1634,7 @@ function ObligationsPanel({ draft, patchDraft, results, bankId, setBankId }) {
   const entry = results.find((r) => r.bankId === bankId) || autoEntry;
   const res = entry && entry.result;
   const lines = (res && res.obligations && res.obligations.loans) || [];
-  const cardCalc = res && res.obligations && res.obligations.cards;
+  const cardCalc = cardCalcForBest(res);   // after the plan's card BT (cards left re-checked)
   const best = res && res.best;
   const cardPlan = res && res.cardPlan;
   const lineOf = (id) => lines.find((l) => l.id === id);
@@ -2156,9 +2160,9 @@ function MessageList({ items, color, background, action }) {
   );
 }
 
-// Input fields a card warning can point at ("City not entered" -> City, Chola OHP -> Own house).
-const FIELD_IDS = { city: 'uw-city', ownHouse: 'uw-own-house' };
-const FIELD_LINK_TEXT = { city: 'Enter city', ownHouse: 'Set own house' };
+// Input fields a card warning can point at ("City not entered" -> City, Chola OHP -> Own house, "Gross salary not entered" -> Gross).
+const FIELD_IDS = { city: 'uw-city', ownHouse: 'uw-own-house', gross: 'uw-gross-salary' };
+const FIELD_LINK_TEXT = { city: 'Enter city', ownHouse: 'Set own house', gross: 'Enter gross salary' };
 const focusField = (field) => {
   const el = document.getElementById(FIELD_IDS[field]);
   if (!el) return;

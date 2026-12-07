@@ -767,6 +767,11 @@ export function evaluateBank(policy, profileIn) {
   // Card BT limit: total card BT ≤ N × salary (Chola: gross salary)
   const cardLimitBase = btCfg.max_card_bt_salary_basis === 'gross' && profile.grossSalary > 0 ? profile.grossSalary : salary;
   const cardLimit = btCfg.max_card_bt_salary_multiple != null ? btCfg.max_card_bt_salary_multiple * cardLimitBase : null;
+  const needsGross = (btCfg.max_card_bt_salary_basis === 'gross' && btCfg.max_card_bt_salary_multiple != null)
+    || policy.obligations?.credit_card?.exempt_salary_basis === 'gross';
+  if (needsGross && !(profile.grossSalary > 0)) {
+    out.warnings.push(`Gross salary not entered — ${policy.bank} checks cards against gross salary; net salary used for now (enter gross salary)`);
+  }
   const cardCands = btCfg.card_bt
     ? (profile.cards || []).map((c, i) => ({ id: c.id ?? `card${i}`, lender: c.issuer, outstanding: Math.max(0, (c.outstanding || 0) - (c.paidBeforeLoginWithProof || 0)), isCard: true, treatment: c.treatment }))
       // a card that alone is above the card BT limit can never be taken — leave it out (its own warning explains why)
