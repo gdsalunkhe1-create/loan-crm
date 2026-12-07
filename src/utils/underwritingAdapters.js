@@ -581,6 +581,14 @@ export function mergeGrossSalary(prev, fresh) {
   if (prev && prev.grossSalary != null && !prev.grossSalarySource) return { grossSalary: prev.grossSalary, grossSalarySource: null };
   return { grossSalary: fresh.grossSalary ?? null, grossSalarySource: fresh.grossSalarySource ?? null };
 }
+// Rupee amount typed by an agent -> number, or null when empty / not a number.
+// "63,000" / "₹ 63,000" / "63000.50" all work; a type="number" input would hand React '' for "63,000".
+export function parseAmount(text) {
+  const t = String(text ?? '').replace(/[^0-9.]/g, '');
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
 // Amber hint under the field: gross below net is almost always a typo.
 export const grossBelowNet = (draft) => !!(draft && draft.grossSalary > 0 && draft.netSalary > 0 && draft.grossSalary < draft.netSalary);
 

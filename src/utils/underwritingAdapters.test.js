@@ -1956,3 +1956,9 @@ describe('Manual gross salary (Chola card rules, 7 Dec)', () => {
     expect(A.grossBelowNet({ netSalary: 59000, grossSalary: null })).toBe(false);
   });
 });
+
+test('parseAmount: commas, ₹ and spaces are read; empty or junk is null', () => {
+  const { parseAmount } = require('./underwritingAdapters');
+  expect(['63000', '63,000', '₹ 63,000', ' 6,30,000 ', '63000.50', '', 'abc', '1.2.3', null].map(parseAmount))
+    .toEqual([63000, 63000, 63000, 630000, 63000.5, null, null, null, null]);
+});

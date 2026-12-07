@@ -25,7 +25,7 @@ import {
   extractEmployerName, treatmentChoice, treatmentPatch, loanReason, isBtCard, btChipText, rateAddOnLine, riskSegmentPatch, hlJointPatch, hlIncomeOkPatch, hlPayerPatch,
   cardOutstandingPatch, cardCountedShare, isZeroBalanceLoan, loanNeedsEmi, emiLooksTooLow, ownBankEnquiries, plEnquiries90d,
   scorecardPatch, scorecardTone, isClosureNote, closureLineText, visibleClosurePlan, rankResults, pickedFirst, closeLoansPatch, closeAllSuggestion,
-  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, mergeGrossSalary, grossBelowNet, cardCalcForBest, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
+  summaryMethod, emiTenureOptions, rateAddOnText, treatmentNote, btConfirmNote, mergeGrossSalary, grossBelowNet, cardCalcForBest, parseAmount, incomeHintText, companyForBank, typedCategoryPatch, manualCategoryBanks, manualCompany,
   isUnlistedFor, searchedIncorporationYear, BUREAU_TIERS, bureauTierLabel, bureauTierPatch, cardReason, isZeroBalanceCard, isBulletLoan, bulletNote, termEmiTotal,
   countedObligationsTotal, sameCompany, isExactMatch, uniqueCompanyNames,
   isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, bankAskChips, topUpLoanNote, ownBankTopUpNote,
@@ -1377,11 +1377,9 @@ function IncomePanel({ draft, patchDraft, payslips }) {
     <Sub title="Income &amp; score" bodyStyle={S.grid2}>
         <div>
           <label style={S.label}>Net monthly salary (₹)</label>
-          <input
-            style={inp}
-            type="number"
-            value={draft.netSalary ?? ''}
-            onChange={(e) => patchDraft({ netSalary: numOrNull(e.target.value), netSalarySource: null })}
+          <MoneyInput
+            value={draft.netSalary}
+            onChange={(v) => patchDraft({ netSalary: v, netSalarySource: null })}
             placeholder="From payslip"
           />
           {draft.netSalarySource === 'payslip' && (
@@ -1400,12 +1398,10 @@ function IncomePanel({ draft, patchDraft, payslips }) {
         </div>
         <div>
           <label style={S.label}>Gross monthly salary (₹)</label>
-          <input
+          <MoneyInput
             id={FIELD_IDS.gross}
-            style={inp}
-            type="number"
-            value={draft.grossSalary ?? ''}
-            onChange={(e) => patchDraft({ grossSalary: numOrNull(e.target.value), grossSalarySource: null })}
+            value={draft.grossSalary}
+            onChange={(v) => patchDraft({ grossSalary: v, grossSalarySource: null })}
             placeholder="Total earnings on the payslip"
           />
           {draft.grossSalarySource === 'payslip' && (
@@ -1418,11 +1414,9 @@ function IncomePanel({ draft, patchDraft, payslips }) {
         </div>
         <div>
           <label style={S.label}>Variable pay in net salary (₹/month)</label>
-          <input
-            style={inp}
-            type="number"
-            value={draft.variablePayMonthly ?? ''}
-            onChange={(e) => patchDraft({ variablePayMonthly: numOrNull(e.target.value), variablePaySource: null })}
+          <MoneyInput
+            value={draft.variablePayMonthly}
+            onChange={(v) => patchDraft({ variablePayMonthly: v, variablePaySource: null })}
             placeholder="Bonus, incentives, commission"
           />
           {draft.variablePaySource === 'payslip' && (
@@ -1432,12 +1426,10 @@ function IncomePanel({ draft, patchDraft, payslips }) {
         </div>
         <div>
           <label style={S.label}>Co-applicant net salary (₹/month)</label>
-          <input
+          <MoneyInput
             id="uw-field-coApplicantNetSalary"
-            style={inp}
-            type="number"
-            value={draft.coApplicantNetSalary ?? ''}
-            onChange={(e) => patchDraft({ coApplicantNetSalary: numOrNull(e.target.value) })}
+            value={draft.coApplicantNetSalary}
+            onChange={(v) => patchDraft({ coApplicantNetSalary: v })}
             placeholder="Optional"
           />
           <div style={S.hint}>Added for HDFC, Kotak, Poonawalla and Tata Capital; add the co-applicant&apos;s loans in the obligations table</div>
@@ -1548,7 +1540,7 @@ function OtherIncomePanel({ draft, patchDraft, openSignal }) {
         {OTHER_INCOME_FIELDS.map(([k, label, hint]) => (
           <div key={k}>
             <label style={S.label}>{label} (₹)</label>
-            <input id={`uw-field-${k}`} style={inp} type="number" value={oi[k] ?? ''} onChange={(e) => patchOi({ [k]: numOrNull(e.target.value) })} />
+            <MoneyInput id={`uw-field-${k}`} value={oi[k]} onChange={(v) => patchOi({ [k]: v })} />
             {hint && <div style={S.hint}>{hint}</div>}
             {k === 'rentMonthly' && (
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6, fontSize: 12, cursor: 'pointer', marginTop: 6 }}>
@@ -1592,6 +1584,28 @@ const RED = '#dc2626';
 const AMBER = '#d97706';
 // Loan kind for NBFC / Kotak PLs (engine loan.odStatus); '' = not confirmed.
 const OD_KINDS = [['', 'Not confirmed'], ['term', 'Term loan'], ['od_emi', 'OD – EMI started'], ['od_no_emi', 'OD – no EMI yet']];
+
+// Rupee amount field for the Income / Other income panels. A text input (numeric keyboard) so "63,000"
+// or "₹63,000" is read as 63000 — a type="number" box shows "63,000" but gives React '' (the amount was
+// silently dropped). Indian grouping when not focused; empty = null.
+function MoneyInput({ id, value, onChange, placeholder }) {
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState('');
+  const hasValue = value !== null && value !== undefined && value !== '';
+  const shown = focused ? text : (hasValue ? Number(value).toLocaleString('en-IN') : '');
+  return (
+    <input
+      id={id}
+      style={inp}
+      inputMode="decimal"
+      value={shown}
+      placeholder={placeholder}
+      onFocus={() => { setText(hasValue ? String(value) : ''); setFocused(true); }}
+      onBlur={() => setFocused(false)}
+      onChange={(e) => { setText(e.target.value); onChange(parseAmount(e.target.value)); }}
+    />
+  );
+}
 
 // Rupee / count cell: shows 1,25,159 (Indian grouping) when not being edited.
 function NumInput({ value, onChange, nullable = false, placeholder = '0', invalid = false }) {
