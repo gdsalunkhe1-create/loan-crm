@@ -1875,3 +1875,31 @@ describe('Common NBFC BT list, lender lock-ins, Fibe confirm, ₹50K minimum (2 
     expect(A.treatmentNote(abfl, lineOf(evaluateBank(hdfc, prof([abfl])), 'a'), hdfc.bank).text).toMatch(/Aditya Birla.* lock-in: BT only after 3 months \(2 paid\)/);
   });
 });
+
+describe('Card BT (Chola case, 7 Dec): ₹50K card minimum, gross-salary card BT limit, per-card warning', () => {
+  const A = require('./underwritingAdapters');
+  const chola = require('./chola_pl_policy.json');
+  const prof = (cards) => ({ netSalary: 48000, grossSalary: 55000, cibilScore: 760, city: 'Pune', ownHouse: true, salaryAccountBank: 'ICICI Bank', credit: { enquiryList: [] }, loans: [], cards,
+    company: { name: 'X', category: 'CAT A', categoryConfirmed: true, categoriesByBank: { chola: 'CAT A' }, confirmedByBank: {} } });
+
+  test('card above 3 × gross salary: red "Not taken in BT" line carries that card\'s own limit warning', () => {
+    const sbi = { id: 'c1', issuer: 'SBI CARD', limit: 300000, outstanding: 178755, treatment: 'bt' };
+    const r = evaluateBank(chola, prof([sbi]));
+    const w = 'SBI CARD: marked BT but ₹1,78,755 is above Chola\'s card BT limit (3 × gross salary = ₹1,65,000) — kept as obligation';
+    expect(r.warnings).toContain(w);
+    expect(A.cardTreatmentNote(sbi, r, chola.bank)).toEqual({ tone: 'red', text: `Not taken in BT by Chola — ${w}` });
+    // Another card on the same case doesn't pick up SBI's warning.
+    const hdfcCard = { id: 'c2', issuer: 'HDFC CARD', limit: 100000, outstanding: 90000, treatment: 'bt' };
+    const r2 = evaluateBank(chola, prof([sbi, hdfcCard]));
+    expect(A.cardTreatmentNote(sbi, r2, chola.bank).text).toBe(`Not taken in BT by Chola — ${w}`);
+    expect(A.cardTreatmentNote(hdfcCard, r2, chola.bank).text).not.toMatch(/SBI CARD/);
+  });
+
+  test('card under ₹50,000 outstanding: not taken in BT, blue note', () => {
+    const small = { id: 'c3', issuer: 'AXIS CARD', limit: 100000, outstanding: 40000, treatment: 'bt' };
+    const r = evaluateBank(chola, prof([small]));
+    expect(A.isBtCard(r.best, 'c3')).toBe(false);
+    expect(r.notes).toContain('Cards under ₹50,000 outstanding are not taken in BT at Chola');
+    expect(A.cardTreatmentNote(small, r, chola.bank).text).toMatch(/^Not taken in BT by Chola — AXIS CARD: marked BT but Chola takes cards only from ₹50,000 outstanding/);
+  });
+});

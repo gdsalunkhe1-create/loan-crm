@@ -991,3 +991,19 @@ test('Common NBFC BT list and lender lock-ins (2 Dec 2026)', () => {
   // Yes Bank now needs 6 EMIs on the loan being taken over
   expect(okAt(yes, [L('BAJAJ FINANCE', 5), L('BAJAJ FINANCE', 6, { id: 'b6' })])).toEqual({ 'BAJAJ FINANCE': false, b6: true });
 });
+
+test('Chola cards (7 Dec 2026): cards under ₹50,000 not in BT; card BT limit is 3 × GROSS salary', () => {
+  const cards = [{ id: 'ax1', issuer: 'AXIS BANK', outstanding: 22824 }, { id: 'ax2', issuer: 'AXIS BANK', outstanding: 2501 },
+    { id: 'sbi', issuer: 'SBI CARD', outstanding: 178755, treatment: 'bt' }];
+  const pr = (o) => ({ netSalary: 50000, grossSalary: 65000, ownHouse: true, cibilScore: 770, city: 'Pune', credit: {},
+    company: { categoriesByBank: { chola: 'CAT A' } }, cards,
+    loans: [{ id: 'hl', lender: 'ICICI BANK', productType: 'HL', outstanding: 1613354, emi: 14625, emisPaid: 66, emisRemaining: 198 }], ...o });
+  const r = evaluateBank(chola, pr({}));
+  expect(r.best.btCards).toEqual(['sbi']);                    // 3 × ₹65,000 gross = ₹1,95,000 ≥ ₹1,78,755
+  expect(r.warnings.join()).not.toMatch(/can't all be taken together/);
+  expect(r.notes.join()).toMatch(/Cards under ₹50,000 outstanding are not taken in BT at Chola/);
+  const low = evaluateBank(chola, pr({ grossSalary: 55000 }));   // 3 × ₹55,000 = ₹1,65,000 < ₹1,78,755
+  expect(low.best.btCards).toEqual([]);
+  expect(low.warnings.join()).toMatch(/SBI CARD: marked BT but ₹1,78,755 is above Chola's card BT limit \(3 × gross salary = ₹1,65,000\)/);
+  expect(low.warnings.join()).not.toMatch(/can't all be taken together/);   // only the card's own message
+});

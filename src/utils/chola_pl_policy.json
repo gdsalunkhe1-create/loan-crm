@@ -7,7 +7,7 @@
     "CIFCL"
   ],
   "product": "Personal Loan (salaried)",
-  "policy_version": "v3-2026-12-02",
+  "policy_version": "v4-2026-12-07",
   "sources": {
     "rules": "Chola flyers (Unlisted CAT update, Highlights, CIBIL -1 / Hybrid Flexi, 24–30 Nov offer) + Gauri's filled template, 24 Nov 2026"
   },
@@ -673,7 +673,8 @@
         "months": 12
       }
     ],
-    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply"
+    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply",
+    "max_card_bt_salary_basis": "gross"
   },
   "obligations": {
     "credit_card": {

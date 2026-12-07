@@ -763,18 +763,24 @@ export function evaluateBank(policy, profileIn) {
   const btCfg = policy.balance_transfer || {};
   // Credit-card BT (e.g. Poonawalla): cards with a balance become candidates; their outstanding is paid from the loan.
   // Agent treatment per card: 'auto' (engine decides) | 'bt' (always BT) | 'obligate' (never BT, stays counted).
+  const cardMin = btCfg.card_bt_min_outstanding ?? btCfg.min_outstanding ?? 0;   // e.g. ₹50,000 at every bank (2 Dec 2026)
+  // Card BT limit: total card BT ≤ N × salary (Chola: gross salary)
+  const cardLimitBase = btCfg.max_card_bt_salary_basis === 'gross' && profile.grossSalary > 0 ? profile.grossSalary : salary;
+  const cardLimit = btCfg.max_card_bt_salary_multiple != null ? btCfg.max_card_bt_salary_multiple * cardLimitBase : null;
   const cardCands = btCfg.card_bt
     ? (profile.cards || []).map((c, i) => ({ id: c.id ?? `card${i}`, lender: c.issuer, outstanding: Math.max(0, (c.outstanding || 0) - (c.paidBeforeLoginWithProof || 0)), isCard: true, treatment: c.treatment }))
-      .filter((c) => c.outstanding > 0 && c.outstanding >= (btCfg.card_bt_min_outstanding || 0) && c.treatment !== 'obligate')
+      // a card that alone is above the card BT limit can never be taken — leave it out (its own warning explains why)
+      .filter((c) => c.outstanding > 0 && c.outstanding >= cardMin && c.treatment !== 'obligate' && (cardLimit == null || c.outstanding <= cardLimit))
     : [];
   for (const c of profile.cards || []) {
     if (c.treatment !== 'bt') continue;
     const left = Math.max(0, (c.outstanding || 0) - (c.paidBeforeLoginWithProof || 0));
     if (!btCfg.card_bt) out.warnings.push(`${c.issuer || 'Card'}: marked BT but ${policy.bank} doesn't take credit card BT — kept as obligation`);
-    else if (left > 0 && left < (btCfg.card_bt_min_outstanding || 0)) out.warnings.push(`${c.issuer || 'Card'}: marked BT but ${policy.bank} takes cards only from ${fmtINR(btCfg.card_bt_min_outstanding)} outstanding — kept as obligation`);
+    else if (left > 0 && left < cardMin) out.warnings.push(`${c.issuer || 'Card'}: marked BT but ${policy.bank} takes cards only from ${fmtINR(cardMin)} outstanding — kept as obligation`);
+    else if (cardLimit != null && left > cardLimit) out.warnings.push(`${c.issuer || 'Card'}: marked BT but ₹${Math.round(left).toLocaleString('en-IN')} is above ${policy.bank}'s card BT limit (${btCfg.max_card_bt_salary_multiple} × ${cardLimitBase === salary ? 'net' : 'gross'} salary = ${fmtINR(cardLimit)}) — kept as obligation`);
   }
-  if (btCfg.card_bt && btCfg.card_bt_min_outstanding && (profile.cards || []).some((c) => (c.outstanding || 0) > 0 && (c.outstanding || 0) < btCfg.card_bt_min_outstanding)) {
-    out.notes.push(`Cards under ${fmtINR(btCfg.card_bt_min_outstanding)} outstanding are not taken in BT at ${policy.bank}`);
+  if (btCfg.card_bt && cardMin && (profile.cards || []).some((c) => (c.outstanding || 0) > 0 && (c.outstanding || 0) < cardMin)) {
+    out.notes.push(`Cards under ${fmtINR(cardMin)} outstanding are not taken in BT at ${policy.bank}`);
   }
   const btLoans = loanLines.filter((l) => l.bt.ok && l.treatment !== 'obligate');
   const cands = [...btLoans.filter((l) => l.treatment === 'bt'), ...cardCands.filter((c) => c.treatment === 'bt'),
@@ -814,8 +820,7 @@ export function evaluateBank(policy, profileIn) {
     if ((btCfg.max_cards != null && nCards > btCfg.max_cards) || (btCfg.max_apps != null && nApps > btCfg.max_apps)
       || (btCfg.max_pl != null && nLoans > btCfg.max_pl) || (btCfg.max_total != null && picked.length > btCfg.max_total)) continue;
     if (picked.filter((x) => x.bt?.lowVintage).length > 1) continue;
-    if (btCfg.max_card_bt_salary_multiple != null
-      && picked.filter((x) => x.isCard).reduce((a, x) => a + x.outstanding, 0) > btCfg.max_card_bt_salary_multiple * salary) continue;
+    if (cardLimit != null && picked.filter((x) => x.isCard).reduce((a, x) => a + x.outstanding, 0) > cardLimit) continue;
     const pickedCardIds = new Set(picked.filter((x) => x.isCard).map((x) => x.id));
     const cardAmt = nCards ? cardObligation(policy, { ...profile, cards: (profile.cards || []).filter((c, i) => !pickedCardIds.has(c.id ?? `card${i}`)) }).amount : card.amount;
     const obl = loanObl + cardAmt - picked.filter((x) => !x.isCard).reduce((s, l) => s + l.obligation.amount, 0);
