@@ -27,6 +27,7 @@ import CompanyCategoryChecker from './CompanyCategoryChecker'
 import UnderwritingDesk from './UnderwritingDesk'
 import BankRates from './BankRates'
 import MIS from './MIS'
+import { BirthdayPopup, BirthdayStrip } from './Birthdays'
 import PartnerApplications, { usePartnerBadgeCount, PARTNER_ROLES } from './PartnerApplications'
 import DateInput from '../components/DateInput'
 import DateRangeFilter from './DateRangeFilter'
@@ -838,12 +839,12 @@ function AgentDashboard({ userId }) {
 
   useEffect(()=>{
     if(!userId)return
-    supabase.from('notifications').select('*').eq('agent_id',userId).eq('type','leads_assigned').order('created_at',{ascending:false}).limit(30)
+    supabase.from('notifications').select('*').eq('agent_id',userId).in('type',['leads_assigned','birthday']).order('created_at',{ascending:false}).limit(30)
       .then(({data})=>{ if(data){setAgentDbNotifs(data);setAgentDbUnread(data.filter(n=>!n.read).length)} })
     const ch=supabase.channel('agent-db-notifs-'+userId)
       .on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:'agent_id=eq.'+userId},(payload)=>{
         const n=payload.new
-        if(n.type!=='leads_assigned')return
+        if(n.type!=='leads_assigned'&&n.type!=='birthday')return
         setAgentDbNotifs(prev=>[n,...prev.slice(0,29)])
         setAgentDbUnread(c=>c+1)
         showToast(n.message)
@@ -3734,11 +3735,11 @@ function AgentDashboard({ userId }) {
                 <div onClick={()=>setShowAgentDbBell(false)} style={{position:'fixed',inset:0,zIndex:199}}/>
                 <div style={{position:'absolute',right:0,top:'110%',width:300,maxHeight:340,overflowY:'auto',background:'white',border:'1px solid #e5e7eb',borderRadius:12,boxShadow:'0 8px 24px rgba(0,0,0,0.14)',zIndex:200}}>
                   <div style={{padding:'10px 14px',borderBottom:'1px solid #e5e7eb',display:'flex',justifyContent:'space-between',alignItems:'center',position:'sticky',top:0,background:'white'}}>
-                    <span style={{fontWeight:700,fontSize:13,color:'#111827'}}>Assigned Leads {agentDbUnread>0&&<span style={{color:'#DC2626'}}>({agentDbUnread})</span>}</span>
+                    <span style={{fontWeight:700,fontSize:13,color:'#111827'}}>Notifications {agentDbUnread>0&&<span style={{color:'#DC2626'}}>({agentDbUnread})</span>}</span>
                     {agentDbUnread>0&&<button onClick={markAgentDbNotifsRead} style={{fontSize:11,color:'#185FA5',background:'none',border:'none',cursor:'pointer',fontWeight:600,padding:0}}>Mark all read</button>}
                   </div>
                   {agentDbNotifs.length===0?(
-                    <div style={{padding:'20px 14px',color:'#9ca3af',fontSize:13,textAlign:'center'}}>No assignments yet.</div>
+                    <div style={{padding:'20px 14px',color:'#9ca3af',fontSize:13,textAlign:'center'}}>No notifications yet.</div>
                   ):agentDbNotifs.map(n=>(
                     <div key={n.id} style={{padding:'10px 14px',borderBottom:'1px solid #f3f4f6',background:n.read?'white':'#EFF6FF'}}>
                       <div style={{fontSize:12,color:'#111827',lineHeight:1.5}}>{n.message}</div>
@@ -8290,6 +8291,8 @@ export default function Dashboard({ session }) {
           </>
         )}
 
+        {profile?.id&&<ErrorBoundary><BirthdayPopup userId={profile.id} userName={profile.full_name}/></ErrorBoundary>}
+        {activePage==='dashboard'&&profile?.id&&<ErrorBoundary><BirthdayStrip userId={profile.id} userName={profile.full_name} role={role}/></ErrorBoundary>}
         {activePage==='dashboard'&&role==='admin'       &&<ErrorBoundary><AdminDashboardHome userId={profile?.id}/></ErrorBoundary>}
         {activePage==='admin'    &&role==='admin'       &&<ErrorBoundary><AdminPanel/></ErrorBoundary>}
         {activePage==='wa-templates' && role==='admin' && <ErrorBoundary><WATemplateEditor/></ErrorBoundary>}
