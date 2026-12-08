@@ -50,6 +50,14 @@ const ADMIN_COLS = [
   { k: 'dsa', l: 'DSA' },
   { k: 'remark', l: 'REMARK' },
 ];
+// Columns hidden in the table by default (still kept in the data, Edit form and Export).
+// Each user can show them again from the "Columns" button; the choice is remembered in this browser.
+const DEFAULT_HIDDEN = ['app_id', 'company_cat', 'source', 'salary_account', 'tl', 'personal_email', 'revenue', 'dsa', 'remark', '__agent'];
+const AGENT_COL = { k: '__agent', l: 'CRM AGENT' };
+const loadHidden = (key) => {
+  try { const v = JSON.parse(window.localStorage.getItem(key)); if (Array.isArray(v)) return new Set(v); } catch (e) { /* ignore */ }
+  return new Set(DEFAULT_HIDDEN);
+};
 const NUM_KEYS = ['salary', 'login_amt', 'disb_amt', 'revenue'];
 const DATE_KEYS = ['entry_date', 'dob'];
 const STATUSES = ['LOGIN', 'PENDING', 'APPROVED', 'DISB', 'REJECT', 'CANCEL', 'ABND'];
@@ -160,7 +168,16 @@ async function fetchAllPaged(build) {
 export default function MIS({ userRole }) {
   const role = (userRole || '').toLowerCase();
   const full = role === 'admin' || role === 'manager';
-  const COLS = full ? ADMIN_COLS : AGENT_COLS;
+  const ALL_COLS = full ? ADMIN_COLS : AGENT_COLS;
+  const colKey = `mis_hidden_cols_v1_${full ? 'admin' : 'agent'}`;
+  const [hidden, setHidden] = useState(() => loadHidden(colKey));
+  const [colsOpen, setColsOpen] = useState(false);
+  const saveHidden = (h) => { setHidden(h); try { window.localStorage.setItem(colKey, JSON.stringify(Array.from(h))); } catch (e) { /* ignore */ } };
+  const toggleCol = (k) => { const h = new Set(hidden); h.has(k) ? h.delete(k) : h.add(k); saveHidden(h); };
+  const COLS = ALL_COLS.filter((c) => !hidden.has(c.k));
+  const showAgentCol = full && !hidden.has('__agent');
+  const pickable = full ? [...ALL_COLS, AGENT_COL] : ALL_COLS;
+  const hiddenCount = pickable.filter((c) => hidden.has(c.k)).length;
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -280,7 +297,7 @@ export default function MIS({ userRole }) {
   const exportXlsx = () => {
     const data = filtered.map((r) => {
       const o = { MONTH: monthLabel(r.mis_month) };
-      COLS.forEach((c) => { o[c.l] = c.t === 'date' ? (r[c.k] ? fmtDate(r[c.k]) : '') : (r[c.k] ?? ''); });
+      ALL_COLS.forEach((c) => { o[c.l] = c.t === 'date' ? (r[c.k] ? fmtDate(r[c.k]) : '') : (r[c.k] ?? ''); });
       if (full) o['CRM AGENT'] = agentName[r.agent_id] || '';
       return o;
     });
@@ -329,6 +346,23 @@ export default function MIS({ userRole }) {
                 {v === 'entries' ? 'Entries' : 'Summary'}
               </button>
             ))}
+          </div>
+          <div style={{ position: 'relative' }}>
+            <button style={btn()} onClick={() => setColsOpen((o) => !o)}>☰ Columns{hiddenCount ? ` (${hiddenCount} hidden)` : ''}</button>
+            {colsOpen && (<>
+              <div onClick={() => setColsOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+              <div style={{ position: 'absolute', right: 0, top: '110%', zIndex: 41, background: '#fff', border: `1px solid ${C.border}`, borderRadius: 10, boxShadow: '0 8px 24px rgba(0,0,0,.12)', padding: 10, width: 230, maxHeight: 420, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                  <button style={{ ...btn(), padding: '3px 8px', fontSize: 12 }} onClick={() => saveHidden(new Set())}>Show all</button>
+                  <button style={{ ...btn(), padding: '3px 8px', fontSize: 12 }} onClick={() => saveHidden(new Set(DEFAULT_HIDDEN))}>Compact</button>
+                </div>
+                {pickable.map((c) => (
+                  <label key={c.k} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 2px', fontSize: 13, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!hidden.has(c.k)} onChange={() => toggleCol(c.k)} />{c.l}
+                  </label>))}
+                <div style={{ fontSize: 11, color: C.muted, marginTop: 6 }}>Hidden columns stay in Edit and Export.</div>
+              </div>
+            </>)}
           </div>
           <button style={btn()} onClick={exportXlsx} disabled={!filtered.length}>⬇ Export</button>
           {full && <button style={btn()} onClick={() => setLinkOpen(true)}>🔗 Link TME → Agent{unlinkedTmes ? ` (${unlinkedTmes})` : ''}</button>}
@@ -404,7 +438,7 @@ export default function MIS({ userRole }) {
                         onClick={() => setSort((s) => ({ k: c.k, dir: s.k === c.k ? -s.dir : -1 }))}>
                         {c.l}{sort.k === c.k ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
                       </th>))}
-                    {full && <th style={th}>CRM AGENT</th>}
+                    {showAgentCol && <th style={th}>CRM AGENT</th>}
                     {full && <th style={th}></th>}
                   </tr></thead>
                   <tbody>
@@ -413,7 +447,7 @@ export default function MIS({ userRole }) {
                         {full && <td style={td}><input type="checkbox" checked={selected.has(r.id)} onChange={() => { const s = new Set(selected); s.has(r.id) ? s.delete(r.id) : s.add(r.id); setSelected(s); }} /></td>}
                         <td style={{ ...td, color: C.muted, whiteSpace: 'nowrap' }}>{monthLabel(r.mis_month)}</td>
                         {COLS.map((c) => <td key={c.k} style={{ ...td, textAlign: c.t === 'amt' ? 'right' : 'left', whiteSpace: c.k === 'company_name' || c.k === 'remark' ? 'normal' : 'nowrap', maxWidth: c.k === 'company_name' || c.k === 'remark' ? 220 : undefined }}>{cell(r, c)}</td>)}
-                        {full && <td style={{ ...td, whiteSpace: 'nowrap', color: r.agent_id ? C.text : C.muted }}>{agentName[r.agent_id] || '—'}</td>}
+                        {showAgentCol && <td style={{ ...td, whiteSpace: 'nowrap', color: r.agent_id ? C.text : C.muted }}>{agentName[r.agent_id] || '—'}</td>}
                         {full && <td style={{ ...td, whiteSpace: 'nowrap' }}>
                           <button style={{ ...btn(), padding: '3px 8px' }} onClick={() => setEditing(r)}>Edit</button>{' '}
                           <button style={{ ...btn('danger'), padding: '3px 8px' }} onClick={() => removeRows([r.id])}>✕</button>
