@@ -29,7 +29,7 @@ import {
   isUnlistedFor, searchedIncorporationYear, BUREAU_TIERS, bureauTierLabel, bureauTierPatch, cardReason, isZeroBalanceCard, isBulletLoan, bulletNote, termEmiTotal,
   countedObligationsTotal, sameCompany, isExactMatch, uniqueCompanyNames,
   isWaitResult, autoBankEntry, canLogFromDate, askCustomerRows, hlCoApplicantPaysPatch, tickJointHlPatch, jointHlIfTicked, jointHlTickHint, isUntickedJointHl, bankAskChips, topUpLoanNote, ownBankTopUpNote,
-  noCompanyListBanks, ownHouseChoice, ownHousePatch,
+  noCompanyListBanks, countedListBanks, LISTS_NOT_IN_POLICY_CODES, needsCategoryPick, ownHouseChoice, ownHousePatch,
   CARD_TREATMENTS, cardTreatmentChoice, cardTreatmentPatch, cardTreatmentNote, cardRuleText, btSummary,
   eligibilityRuleLabel, upsideLine, isLowBandNote, goldLoanSuggestion,
   eligibleBadgeText, goodProfileChoice, goodProfilePatch, goodProfileWhyText, warningField, payslipCity,
@@ -465,17 +465,20 @@ export default function UnderwritingDesk({ userId, orgId }) {
   const patchDraft = (patch) => setDraft((d) => ({ ...d, ...patch }));
   const patchCredit = (patch) => setDraft((d) => ({ ...d, credit: { ...d.credit, ...patch } }));
 
-  // Company rows per bank with unlisted rules: 0 = the bank's list isn't uploaded yet (e.g. Chola).
+  // Company rows per bank whose policy has category groups: 0 = the bank's list isn't uploaded
+  // yet (Chola); a list set aside in LISTS_NOT_IN_POLICY_CODES counts as 0 without a query.
   const [companyListCounts, setCompanyListCounts] = useState({});
   useEffect(() => {
     let live = true;
-    const ids = policies.filter((p) => p.policy?.company?.unlisted_rules && !p.policy.company.manual_category).map((p) => p.bank_id);
-    Promise.all(ids.map((id) => supabase.from('company_categories').select('bank', { count: 'exact', head: true }).eq('bank', id)
-      .then(({ count, error }) => [id, error ? null : count ?? null])))
+    const ids = countedListBanks(policies);
+    Promise.all(ids.map((id) => (LISTS_NOT_IN_POLICY_CODES.includes(id) ? Promise.resolve([id, 0])
+      : supabase.from('company_categories').select('bank', { count: 'exact', head: true }).eq('bank', id)
+        .then(({ count, error }) => [id, error ? null : count ?? null]))))
       .then((pairs) => { if (live) setCompanyListCounts(Object.fromEntries(pairs)); });
     return () => { live = false; };
   }, [policies]);
-  // Banks without a list: Kotak (manual_category) and banks whose list isn't uploaded (Chola: Unlisted until picked).
+  // Banks without a list: Kotak (manual_category) and banks whose list isn't uploaded
+  // (Chola: Unlisted until picked; a bank without Unlisted waits on the card for a pick).
   const noListBanks = useMemo(() => noCompanyListBanks(policies, companyListCounts), [policies, companyListCounts]);
   const manualCategories = useMemo(() => ({ ...manualCategoryBanks(policies), ...noListBanks }), [policies, noListBanks]);
 
@@ -515,9 +518,13 @@ export default function UnderwritingDesk({ userId, orgId }) {
     return policies.map((p) => {
       const label = p.policy?.bank || p.bank_id;
       const scorecard = p.policy?.scorecard || null;
-      // Risk segment (Poonawalla): bank decides; the select shows the policy default until the agent picks.
+      // Risk segment (Poonawalla, Axis Finance ICS band): bank decides; the select shows the
+      // policy default ("default Yellow — Axis Finance system decides") until the agent picks.
       const rs = p.policy?.risk_segment;
-      const riskSegment = rs ? { name: rs.name, values: rs.values || [], value: (draft.riskSegmentByBank || {})[p.bank_id] || rs.default || null } : null;
+      const pickedSeg = (draft.riskSegmentByBank || {})[p.bank_id] || null;
+      const riskSegment = rs ? { name: rs.name, values: rs.values || [], value: pickedSeg || rs.default || null, picked: !!pickedSeg, default: rs.default || null, bank: label } : null;
+      // No-list bank (Chola): the agent's category pick, shown on the card even while it waits.
+      const categoryPick = noListBanks[p.bank_id] ? { options: noListBanks[p.bank_id], value: manualCatByBank[p.bank_id] || '' } : null;
       // Salary the bank's figures are on (same order as the engine): − variable pay where the
       // policy counts fixed salary only (IndusInd), + co-applicant's where it adds it (HDFC, Kotak).
       const fixedOnly = p.policy?.exclude_variable_pay ? Math.max(0, draft.variablePayMonthly || 0) : 0;
@@ -528,7 +535,9 @@ export default function UnderwritingDesk({ userId, orgId }) {
       const missing = [];
       if (!(draft.netSalary > 0)) missing.push('Enter the net monthly salary');
       if (!company) missing.push('Search the company to get its category');
-      if (missing.length) return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, salaryBase, result: { status: 'NEEDS_INPUT', reasons: missing, warnings: [] } };
+      // No-list bank where unlisted is not done: no category = nothing to work out yet.
+      if (categoryPick && needsCategoryPick(categoryPick.options, categoryPick.value)) missing.push(`Pick the ${label} category`);
+      if (missing.length) return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, salaryBase, categoryPick, result: { status: 'NEEDS_INPUT', reasons: missing, warnings: [] } };
       try {
         // One bad policy must never blank the page: errors stay on that bank's card.
         const profile = { ...draft, city, company: { ...company, categoriesByBank, confirmedByBank } };
@@ -557,10 +566,9 @@ export default function UnderwritingDesk({ userId, orgId }) {
         return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, bureauTier, salaryBase, productInfo: p.policy?.product_info || null,
           topUpNote: ownBankTopUpNote(p.policy, profile.loans),
           cardRule: cardRuleText(p.policy, result.obligations && result.obligations.cards),
-          categoryPick: noListBanks[p.bank_id] ? { options: noListBanks[p.bank_id], value: manualCatByBank[p.bank_id] || '' } : null,
-          closeAll, jointHl, result };
+          categoryPick, closeAll, jointHl, result };
       } catch (e) {
-        return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, salaryBase, error: e.message || String(e) };
+        return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, salaryBase, categoryPick, error: e.message || String(e) };
       }
     });
   }, [draft, policies, companyFor, incorporationYear, city, noListBanks, manualCatByBank]);
@@ -2231,6 +2239,9 @@ function RiskSegmentSelect({ segment, onChange }) {
       >
         {segment.values.map((v) => <option key={v} value={v}>{v}</option>)}
       </select>
+      {!segment.picked && segment.default && (
+        <span style={{ color: '#9aa1b2' }}>(default {segment.default} — {segment.bank} system decides)</span>
+      )}
     </label>
   );
 }
@@ -2429,6 +2440,8 @@ function ResultCard({ entry, incomeHint, rank, loans, cards, netSalary, cibilSco
         <div style={{ margin: '-6px 0 12px', padding: '6px 10px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fcd34d', color: '#92400e', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 600 }}>{label} list not uploaded — pick the {label} category</span>
           <select id={`uw-cat-${entry.bankId}`} style={{ ...cellSel, width: 'auto', fontSize: '12px' }} value={entry.categoryPick.value} onChange={(e) => onCategory(e.target.value)}>
+            {/* Unlisted not done at this bank: blank = not picked yet. */}
+            {!entry.categoryPick.options.some((o) => o.value === '') && <option value="">— pick —</option>}
             {entry.categoryPick.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </div>

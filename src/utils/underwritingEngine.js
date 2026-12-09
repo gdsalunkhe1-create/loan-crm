@@ -61,7 +61,7 @@ function pickSlab(slabs, x, minKey = 'salary_min_incl', maxKey = 'salary_max_exc
 
 // ROI slabs may also depend on CIBIL score (cibil_min_incl / cibil_max_excl). Missing score = lowest score band.
 // Slabs may also be limited by CIBIL score, company category (categories) and salary (salary_min_incl).
-function roiSlabsFor(policy, score, category, salary, ownHouse, cityT) {
+function roiSlabsFor(policy, score, category, salary, ownHouse, cityT, segment) {
   const all = policy.eligibility.roi_slabs_by_loan_amount || [];
   const sc = Math.max(score ?? 0, 0);   // CIBIL -1 (no history) is priced like the lowest score band
   return all.filter((s) => ((s.cibil_min_incl == null && s.cibil_max_excl == null) || inBand(sc, s.cibil_min_incl, s.cibil_max_excl))
@@ -70,6 +70,7 @@ function roiSlabsFor(policy, score, category, salary, ownHouse, cityT) {
     && (s.salary_max_excl == null || (salary ?? 0) < s.salary_max_excl)
     && (!s.own_house || ownHouse)
     && (s.city_tier == null || s.city_tier === cityT)
+    && (!s.risk_segment || s.risk_segment === segment)   // e.g. Axis Finance ICS band
     && (!s.valid_until || new Date().toISOString().slice(0, 10) <= s.valid_until));   // limited-time offers drop off by themselves
 }
 
@@ -417,6 +418,9 @@ function obligationOf(policy, loan, allLoans = [loan]) {
     // Any reduction for a joint home loan needs the agent's "Co-applicant income OK" tick (Gauri, 7 Dec 2026)
     if (!loan.coApplicantIncomeOk) return { amount: loan.emi || 0, rule: "Joint HL — full EMI until 'Co-applicant income OK' is ticked" };
     if (j.joint_pct != null) return { amount: j.joint_pct / 100 * (loan.emi || 0), rule: `Joint HL — ${j.joint_pct}% of EMI (whoever pays)` };
+    if (loan.hlEmiPaidBy === 'applicant' && j.applicant_pays_pct != null) {
+      return { amount: j.applicant_pays_pct / 100 * (loan.emi || 0), rule: `Joint HL paid by applicant — ${j.applicant_pays_pct}% of EMI` };
+    }
     if (loan.hlEmiPaidBy === 'both') {
       // EMI shared by applicant and co-applicant
       const pct = j.both_pct ?? j.pct_of_emi ?? 100;
@@ -562,9 +566,12 @@ export function evaluateBank(policy, profileIn) {
   const groups = policy.eligibility?.groups || {};
   const groupKey = cat && Object.keys(groups).find((g) => (groups[g].categories || []).some((x) => norm(x) === norm(cat)));
   const group = groupKey ? groups[groupKey] : null;
+  // A bank with several products (e.g. Axis Finance: Super A / Govt, Flexi Plus, CAT D/U) sets product BT rules per category group.
+  if (group?.balance_transfer) policy = { ...policy, balance_transfer: { ...policy.balance_transfer, ...group.balance_transfer } };
   // Bank's own risk segment (e.g. Poonawalla: very-low/low/medium vs high) — chosen by the agent, default from policy.
   const rseg = policy.risk_segment ? (profile.riskSegmentByBank?.[policy.bank_id] || policy.risk_segment.default) : null;
   const confirmed = profile.company?.confirmedByBank?.[policy.bank_id] ?? profile.company?.categoryConfirmed;
+  const bandBlocked = rseg && (group?.risk_segments_allowed || policy.risk_segment?.allowed) && !(group?.risk_segments_allowed || policy.risk_segment.allowed).includes(rseg);
 
   // Obligations are worked out even when the bank says no, so the table can still show what each bank counts.
   const obligationsOnly = () => ({
@@ -580,6 +587,11 @@ export function evaluateBank(policy, profileIn) {
   const hc = hardChecks(policy, { ...profile, company: { ...profile.company, category: cat } });
   out.reasons = hc.reasons;
   out.deviations = hc.deviations;
+  // A bank whose rules are all per category group (no bank-wide FOIR): a category outside every group can't be worked out.
+  if (cat && policy.eligibility?.groups_only && !group && cat !== 'UNLISTED') {
+    out.reasons.push(`${policy.bank} category "${cat}" isn't covered by the policy yet — check with the ${policy.bank} banker`);
+  }
+  if (bandBlocked) out.reasons.push(`${policy.risk_segment.name || 'Band'} ${rseg}: not done${group?.label ? ` under ${group.label}` : ''} at ${policy.bank}`);
   if (out.reasons.length) {
     out.reasons.push(...hc.waits.map((w) => w.text));
     out.obligations = obligationsOnly();
@@ -597,6 +609,7 @@ export function evaluateBank(policy, profileIn) {
   out.risk = risk;
   out.notes = risk.notes;   // informational, e.g. card late payment that this bank accepts
   if (upgradeNote) out.notes.push(upgradeNote);
+  if (group?.label) out.notes.push(`${policy.bank} product: ${group.label}`);
   out.notes.push(...oiNotes);
   if (profile._variableRemoved) out.notes.push(`${policy.bank} counts fixed salary only — variable pay ${fmtINR(profile._variableRemoved)} left out (net used ${fmtINR(profile.netSalary - (profile._coApplicantAdded || 0))})`);
   if (profile._coApplicantAdded) out.notes.push(`Co-applicant income ${fmtINR(profile._coApplicantAdded)} added — eligibility on combined ${fmtINR(profile.netSalary)} (add the co-applicant's loans to the table)`);
@@ -615,7 +628,7 @@ export function evaluateBank(policy, profileIn) {
   if (usesScore && score == null) out.warnings.push('CIBIL score missing — lowest score band rates used');
   const cTier = cityTier(policy, profile.city);
   if (policy.city_tiers && !profile.city) out.warnings.push('City not entered — Tier 2 rates used');
-  let roiSlabs = roiSlabsFor(policy, score, cat, salary, profile.ownHouse, cTier);
+  let roiSlabs = roiSlabsFor(policy, score, cat, salary, profile.ownHouse, cTier, rseg);
   if (!roiSlabs.length) {
     // No rate defined for this category / salary: use the bank's highest known rate and flag it.
     const hi = Math.max(...(policy.eligibility.roi_slabs_by_loan_amount || []).map((x) => x.roi_pct));
@@ -789,7 +802,17 @@ export function evaluateBank(policy, profileIn) {
   if (btCfg.card_bt && cardMin && (profile.cards || []).some((c) => (c.outstanding || 0) > 0 && (c.outstanding || 0) < cardMin)) {
     out.notes.push(`Cards under ${fmtINR(cardMin)} outstanding are not taken in BT at ${policy.bank}`);
   }
-  const btLoans = loanLines.filter((l) => l.bt.ok && l.treatment !== 'obligate');
+  let btLoans = loanLines.filter((l) => l.bt.ok && l.treatment !== 'obligate');
+  if (btCfg.max_total_credit_outstanding_multiple != null) {
+    const totalCredit = loanLines.filter((l) => !l.closedBeforeLoginWithProof).reduce((n, l) => n + (l.outstanding || 0), 0)
+      + (profile.cards || []).reduce((n, c) => n + Math.max(0, (c.outstanding || 0) - (c.paidBeforeLoginWithProof || 0)), 0);
+    const lim = btCfg.max_total_credit_outstanding_multiple * salary;
+    if (totalCredit > lim) {
+      btLoans = [];
+      cardCands.length = 0;
+      out.warnings.push(`Total credit outstanding ${fmtINR(totalCredit)} is above ${btCfg.max_total_credit_outstanding_multiple} × NTH (${fmtINR(lim)}) — ${policy.bank} doesn't allow BT in this case`);
+    }
+  }
   const cands = [...btLoans.filter((l) => l.treatment === 'bt'), ...cardCands.filter((c) => c.treatment === 'bt'),
     ...btLoans.filter((l) => l.treatment !== 'bt'), ...cardCands.filter((c) => c.treatment !== 'bt')].slice(0, 12);
   let forcedMask = cands.reduce((m, l, i) => (l.treatment === 'bt' ? m | (1 << i) : m), 0);

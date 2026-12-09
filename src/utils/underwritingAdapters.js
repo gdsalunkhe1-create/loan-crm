@@ -446,23 +446,37 @@ export function manualCategoryBanks(policies) {
   return out;
 }
 
-// Banks whose company list isn't uploaded yet (policy has unlisted rules, no rows in
-// company_categories, e.g. Chola): every company is Unlisted there until the agent picks
-// the bank's category. Options from the policy's eligibility groups: CAT A–D, one
-// Government option for the government names, then Unlisted (value '' = no category).
+// Banks whose company list isn't uploaded yet (no rows in company_categories, e.g. Chola):
+// the agent picks the bank's category. Options from the policy's eligibility groups in
+// policy order (Chola: CAT A–D; AA / Super CAT A in one group: "AA (Super CAT A)"),
+// aliases folded together (CAT A = Category A = A; GOVT = GOVERNMENT; a group's SUPER names
+// = its one code), one Government option for the government names, then Unlisted
+// (value '' = no category) only where the policy has unlisted rules. Values are the
+// policy's own codes, so the engine always finds the group.
 // counts: { bankId: number of company rows }; a bank not counted yet is left out.
 const GOVT_RE = /GOVERNMENT|GOVT|PSU|MAHARATNA|NAVRATNA/i;
+const catKey = (c) => words(c).replace(/ CAT(EGORY)?\b/g, ' ').replace(/\bGOVT\b/g, 'GOVERNMENT').replace(/\s+/g, ' ').trim();
 export function categoryPickOptions(policy) {
-  const seen = new Set(); const cats = []; const govt = [];
+  const seen = new Set(); const out = []; const govt = [];
   for (const g of Object.values(policy?.eligibility?.groups || {})) {
+    const fresh = [];
     for (const c of g.categories || []) {
-      const key = words(c).trim().replace(/^CATEGORY /, 'CAT ');
+      const key = catKey(c);
+      const same = fresh.find((f) => f.key === key);
+      if (same) { same.names.push(c); continue; }
       if (seen.has(key) || key === 'UNLISTED') continue;
       seen.add(key);
-      (GOVT_RE.test(c) ? govt : cats).push(c);
+      if (GOVT_RE.test(c)) govt.push(c); else fresh.push({ c, key, names: [c] });
     }
+    // Super CAT A and AA in one group: one option, "AA (Super CAT A)".
+    const base = fresh.filter((f) => !/^SUPER /.test(f.key));
+    const supers = fresh.filter((f) => /^SUPER /.test(f.key));
+    if (base.length === 1 && supers.length) {
+      const names = supers.flatMap((s) => s.names);
+      const alias = names.find((n) => n !== n.toUpperCase()) || names[0];
+      out.push({ value: base[0].c, label: `${base[0].c} (${alias})` });
+    } else fresh.forEach((f) => out.push({ value: f.c, label: f.c }));
   }
-  const out = [...cats].sort().map((c) => ({ value: c, label: c }));
   if (govt.length) {
     const rest = govt.slice(1).map((g) => g.replace(/\s+Government$/i, ''));
     out.push({ value: govt[0], label: rest.length ? `Government (${rest.join(' / ')})` : 'Government' });
@@ -470,14 +484,23 @@ export function categoryPickOptions(policy) {
   if (policy?.company?.unlisted_rules) out.push({ value: '', label: 'Unlisted' });
   return out;
 }
+// Uploaded lists whose codes the policy doesn't know: treated as not uploaded, so the agent picks.
+// Empty: Axis Finance's list (UPC-C, GOV-C, SCH-B …) is used since policy v3-2026-12-09 maps its codes.
+export const LISTS_NOT_IN_POLICY_CODES = [];
+// Banks whose company rows are counted (pickers need options; Kotak is manual already).
+export const countedListBanks = (policies) => (policies || [])
+  .filter((p) => !p.policy?.company?.manual_category && categoryPickOptions(p.policy).length > 0)
+  .map((p) => p.bank_id);
 export function noCompanyListBanks(policies, counts) {
   const out = {};
   (policies || []).forEach((p) => {
-    const c = p.policy?.company;
-    if (c?.unlisted_rules && !c.manual_category && counts && counts[p.bank_id] === 0) out[p.bank_id] = categoryPickOptions(p.policy);
+    const options = categoryPickOptions(p.policy);
+    if (!p.policy?.company?.manual_category && options.length && counts && counts[p.bank_id] === 0) out[p.bank_id] = options;
   });
   return out;
 }
+// "Pick the <bank> category": a no-list bank without an Unlisted option and nothing picked.
+export const needsCategoryPick = (options, picked) => !!(options && !options.some((o) => o.value === '') && !picked);
 
 // Own house: Yes / No / Not asked -> profile.ownHouse true / false / undefined.
 export const ownHouseChoice = (v) => (v === true ? 'yes' : v === false ? 'no' : '');

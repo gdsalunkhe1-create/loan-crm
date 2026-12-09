@@ -117,7 +117,7 @@ test('net salary typed with a comma counts as well', async () => {
 test('joint HL row: amber "Tick … to count" hint from the selected bank, gone once ticked', async () => {
   setResults({
     underwriting_policies: { data: [{ bank_id: 'tata_capital', version: 't', policy: require('../../utils/tata_pl_policy.json') }], error: null },
-    company_categories: { data: null, error: null, count: 0 },
+    company_categories: { data: null, error: null, count: 58590 },   // Tata list uploaded (a 0 here = no list → category picker)
     customer_cibil_data: { data: { ...CIBIL_ROW, accounts: [{ loanType: 'Housing Loan', bankName: 'SBI', outstanding: 3000000, loanAmount: 3500000, emi: 30000,
       openDate: '01/01/2022', status: 'Active', ownership: 'Joint' }] }, error: null },
   });

@@ -801,6 +801,7 @@ test('L&T: no top-up — own L&T loan stays as obligation', () => {
 });
 
 import chola from './chola_pl_policy.json';
+import axf from './axis_finance_pl_policy.json';
 
 describe('Chola (24 Nov 2026)', () => {
   const p = (o = {}) => ({ netSalary: 100000, grossSalary: 120000, ownHouse: true, cibilScore: 760, city: 'Pune', loans: [], cards: [], credit: {},
@@ -1051,4 +1052,66 @@ test('Joint home loan per bank (7 Dec 2026): applicant / both / co-applicant pay
     hdfc: [50, 50, 50], icici: [50, 50, 0], kotak: [50, 50, 0], indusind: [100, 50, 0], axis: [100, 100, 0], yes: [50, 50, 50],
     bandhan: [50, 50, 0], lt: [100, 100, 0], tata: [50, 50, 50], pfl: [100, 50, 50], chola: [100, 100, 0],
   });
+});
+
+describe('Axis Finance (8 Dec 2026)', () => {
+  const P = (cat, o = {}) => ({ netSalary: 100000, cibilScore: 760, city: 'Pune', cards: [], credit: {}, loans: [],
+    company: { categoriesByBank: { axis_finance_ltd: cat } }, ...o });
+  test('Products by category: Super A / Govt 84 months, Flexi Plus 72, CAT D/U 60 with FOIR by NTH', () => {
+    const aa = evaluateBank(axf, P('AA'));
+    expect(aa.foirPct).toBe(70);
+    expect(Math.max(...aa.best.methods.map((m) => m.months || m.tenure || 0))).toBe(84);
+    expect(aa.notes.join()).toMatch(/Axis Finance product: Super CAT A & Govt/);
+    const a = evaluateBank(axf, P('A'));
+    expect(a.notes.join()).toMatch(/Flexi Plus \(72 months\)/);
+    expect(a.best.methods[0].roi).toBe(14.5);
+    const d = evaluateBank(axf, P('D', { netSalary: 50000 }));
+    expect(d.foirPct).toBe(60);
+    expect(d.best.methods[0].roi).toBe(17.5);                           // default band Yellow
+    expect(evaluateBank(axf, P('D', { netSalary: 50000, riskSegmentByBank: { axis_finance_ltd: 'Green' } })).best.methods[0].roi).toBe(16.5);
+    expect(evaluateBank(axf, P('D', { netSalary: 100000 })).foirPct).toBe(65);
+    expect(evaluateBank(axf, P('D', { netSalary: 200000 })).best.eligibleAmount).toBeLessThanOrEqual(2000000);
+  });
+  test('Bands: Red never; Amber not for CAT D/U; min salary ₹35K; CIBIL 700; -1 capped at ₹7L', () => {
+    expect(evaluateBank(axf, P('A', { riskSegmentByBank: { axis_finance_ltd: 'Red' } })).status).toBe('NOT_ELIGIBLE');
+    expect(evaluateBank(axf, P('A', { riskSegmentByBank: { axis_finance_ltd: 'Amber' } })).status).not.toBe('NOT_ELIGIBLE');
+    const du = evaluateBank(axf, P('U', { riskSegmentByBank: { axis_finance_ltd: 'Amber' } }));
+    expect(du.status).toBe('NOT_ELIGIBLE');
+    expect(du.reasons.join()).toMatch(/ICS band Amber: not done under Flexi Plus CAT D \/ U/);
+    expect(evaluateBank(axf, P('A', { netSalary: 30000 })).status).toBe('NOT_ELIGIBLE');
+    expect(evaluateBank(axf, P('A', { cibilScore: 690 })).status).toBe('NOT_ELIGIBLE');
+    expect(evaluateBank(axf, P('A', { cibilScore: -1 })).best.eligibleAmount).toBe(700000);
+  });
+  test('BT by product: Super A / Govt no card BT; CAT D/U no BT above 5 × NTH; top-up after 3 EMIs', () => {
+    const card = [{ id: 'c', issuer: 'HDFC BANK', outstanding: 200000 }];
+    const pl = (id, o, paid = 6) => ({ id, lender: 'BAJAJ FINANCE', productType: 'PL', outstanding: o, emi: Math.round(o / 30), emisPaid: paid, emisRemaining: 30 });
+    expect(evaluateBank(axf, P('AA', { cards: card })).best.btCards).toEqual([]);
+    expect(evaluateBank(axf, P('A', { cards: card })).obligations.cards.amount).toBe(10000);
+    const du = evaluateBank(axf, P('D', { netSalary: 80000, loans: [pl('a', 200000), pl('b', 150000)] }));   // ₹3.5L ≤ 5 × ₹80K
+    expect(du.best.bt.length).toBeGreaterThan(0);
+    const over = evaluateBank(axf, P('D', { netSalary: 60000, loans: [pl('a', 200000), pl('b', 150000)], cards: [{ id: 'c', issuer: 'SBI CARD', outstanding: 100000 }] }));
+    expect(over.best.bt).toEqual([]);
+    expect(over.warnings.join()).toMatch(/Total credit outstanding ₹4,50,000 is above 5 × NTH \(₹3,00,000\) — Axis Finance doesn't allow BT/);
+    const own = evaluateBank(axf, P('A', { loans: [{ id: 'o', lender: 'AXIS FINANCE', productType: 'PL', outstanding: 300000, emi: 10000, emisPaid: 3, emisRemaining: 30 }] }));
+    expect(own.obligations.loans[0].bt.topUp).toBe(true);
+  });
+});
+
+test('Axis Finance list codes (TYPE-GRADE) map to products', () => {
+  const r = (code, o = {}) => evaluateBank(axf, { netSalary: 150000, cibilScore: 760, city: 'Pune', cards: [], credit: {}, loans: [],
+    company: { categoriesByBank: { axis_finance_ltd: code } }, ...o });
+  expect(r('UPC-AA').notes.join()).toMatch(/Super CAT A & Govt/);
+  expect(r('GOV-C').notes.join()).toMatch(/Super CAT A & Govt/);
+  expect(r('LPC-B').notes.join()).toMatch(/Flexi Plus \(72 months\)/);
+  expect(r('UPC-C').best.eligibleAmount).toBeLessThanOrEqual(3000000);
+  expect(r('SCH B').notes.join()).toMatch(/Flexi Plus \(72 months\)/);
+  expect(r('UPC-D').notes.join()).toMatch(/CAT D \/ U/);
+  expect(r('U').best.eligibleAmount).toBeLessThanOrEqual(2000000);
+});
+
+test('Axis Finance: a list code the policy does not cover gives a clear reason, not an error', () => {
+  const r = evaluateBank(axf, { netSalary: 80000, cibilScore: 760, city: 'Pune', cards: [], credit: {}, loans: [],
+    company: { categoriesByBank: { axis_finance_ltd: 'KPROP' } } });
+  expect(r.status).toBe('NOT_ELIGIBLE');
+  expect(r.reasons.join()).toMatch(/Axis Finance category "KPROP" isn't covered by the policy yet/);
 });

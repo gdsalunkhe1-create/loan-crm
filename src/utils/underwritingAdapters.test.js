@@ -1352,8 +1352,8 @@ describe('"Customer wants" rate uses the engine add-ons (rateAdjust)', () => {
 
 describe('Own-bank enquiry block, ask the customer, top-up (23 Nov policies)', () => {
   const A = require('./underwritingAdapters');
-  const IDS = { axis: 'axis_bank', bandhan: 'bandhan', hdfc: 'hdfc_bank', icici: 'icici', indusind: 'indusind', kotak: 'kotak', lt: 'lt', poonawalla: 'poonawalla_fincorp', tata: 'tata_capital', yes: 'yes' };
-  const CATS = { axis_bank: 'CAT A', bandhan: 'CAT A', hdfc_bank: 'CAT A', icici: 'Preferred', indusind: 'CAT A', kotak: 'CAT A', lt: 'CAT A', poonawalla_fincorp: 'CAT A', tata_capital: 'CAT A', yes: 'Gold' };
+  const IDS = { axis: 'axis_bank', bandhan: 'bandhan', hdfc: 'hdfc_bank', icici: 'icici', indusind: 'indusind', kotak: 'kotak', lt: 'lt', poonawalla: 'poonawalla_fincorp', tata: 'tata_capital', yes: 'yes', axis_finance: 'axis_finance_ltd' };
+  const CATS = { axis_bank: 'CAT A', bandhan: 'CAT A', hdfc_bank: 'CAT A', icici: 'Preferred', indusind: 'CAT A', kotak: 'CAT A', lt: 'CAT A', poonawalla_fincorp: 'CAT A', tata_capital: 'CAT A', yes: 'Gold', axis_finance_ltd: 'A' };
   const all = Object.keys(IDS).map((k) => ({ bank_id: IDS[k], policy: require(`./${k}_pl_policy.json`) }));
   const fmt = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
   const enquiryList = [
@@ -1414,7 +1414,7 @@ describe('Own-bank enquiry block, ask the customer, top-up (23 Nov policies)', (
     const rows = A.askCustomerRows(results, profile, fmt);
     expect(rows.map((r) => r.id)).toEqual(['bonus', 'rent', 'co_applicant', 'hl_co_applicant']);
     const co = rows.find((r) => r.id === 'co_applicant');
-    expect(co.banks.map((b) => b.bankId)).toEqual(['hdfc_bank', 'kotak', 'poonawalla_fincorp', 'tata_capital']);
+    expect(co.banks.map((b) => b.bankId)).toEqual(['hdfc_bank', 'kotak', 'poonawalla_fincorp', 'tata_capital', 'axis_finance_ltd']);
     expect(co.hint).toBe('Higher earner should be the applicant');
     expect(co.field).toBe('coApplicantNetSalary');
     const rent = rows.find((r) => r.id === 'rent');
@@ -1967,8 +1967,8 @@ test('parseAmount: commas, ₹ and spaces are read; empty or junk is null', () =
 
 describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 Dec)', () => {
   const A = require('./underwritingAdapters');
-  const BANKS = { axis: 'axis_bank', bandhan: 'bandhan', chola: 'chola', hdfc: 'hdfc_bank', icici: 'icici', indusind: 'indusind', kotak: 'kotak', lt: 'lt', poonawalla: 'poonawalla_fincorp', tata: 'tata_capital', yes: 'yes' };
-  const CATS = { axis_bank: 'CAT A', bandhan: 'CAT A', chola: 'CAT A', hdfc_bank: 'CAT A', icici: 'Preferred', indusind: 'CAT A', kotak: 'CAT A', lt: 'CAT A', poonawalla_fincorp: 'CAT A', tata_capital: 'CAT A', yes: 'Gold' };
+  const BANKS = { axis: 'axis_bank', bandhan: 'bandhan', chola: 'chola', hdfc: 'hdfc_bank', icici: 'icici', indusind: 'indusind', kotak: 'kotak', lt: 'lt', poonawalla: 'poonawalla_fincorp', tata: 'tata_capital', yes: 'yes', axis_finance: 'axis_finance_ltd' };
+  const CATS = { axis_bank: 'CAT A', bandhan: 'CAT A', chola: 'CAT A', hdfc_bank: 'CAT A', icici: 'Preferred', indusind: 'CAT A', kotak: 'CAT A', lt: 'CAT A', poonawalla_fincorp: 'CAT A', tata_capital: 'CAT A', yes: 'Gold', axis_finance_ltd: 'A' };
   const prof = (loans) => ({ netSalary: 150000, grossSalary: 170000, ownHouse: true, cibilScore: 780, city: 'Pune', salaryAccountBank: 'ICICI Bank', cards: [], loans,
     credit: { enquiryList: [], dpdAccounts: [] }, company: { name: 'X', category: 'CAT A', categoryConfirmed: true, categoriesByBank: CATS, confirmedByBank: {} } });
   const hl = (o) => ({ id: 'hl', lender: 'SBI', productType: 'HL', outstanding: 3000000, emi: 30000, emisPaid: 24, emisRemaining: 200, isJoint: true, coApplicantIncomeOk: null, hlEmiPaidBy: null, treatment: 'auto', ...o });
@@ -1982,7 +1982,7 @@ describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 D
 
   // Counted % with the tick — Applicant pays / Both / Co-applicant pays (Gauri, 7 Dec 2026). Without it: 100 everywhere.
   const TABLE = { hdfc: [50, 50, 50], icici: [50, 50, 0], kotak: [50, 50, 0], indusind: [100, 50, 0], axis: [100, 100, 0], yes: [50, 50, 50],
-    bandhan: [50, 50, 0], lt: [100, 100, 0], tata: [50, 50, 50], poonawalla: [100, 50, 50], chola: [100, 100, 0] };
+    bandhan: [50, 50, 0], lt: [100, 100, 0], tata: [50, 50, 50], poonawalla: [100, 50, 50], chola: [100, 100, 0], axis_finance: [100, 50, 0] };
   const PAYERS = ['applicant', 'both', 'co_applicant'];
 
   test('every bank × payer: unticked = 100% (no reduction), hint quotes the table %, no hint when it is 100', () => {
@@ -2000,7 +2000,7 @@ describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 D
         expect([k, payer, hint]).toEqual([k, payer, pct === 100 ? null : `Tick 'Co-applicant income OK' to count ${pct}%`]);
       });
     }
-    expect(checked).toBe(33);   // 11 banks × 3 payers, none skipped
+    expect(checked).toBe(36);   // 12 lenders × 3 payers, none skipped
   });
 
   test('the example: Poonawalla, co-applicant pays → "Tick \'Co-applicant income OK\' to count 50%"', () => {
@@ -2023,5 +2023,79 @@ describe('Joint HL counts full EMI until "Co-applicant income OK" is ticked (7 D
     expect(patched).toMatchObject({ isJoint: true, coApplicantIncomeOk: true, hlEmiPaidBy: 'co_applicant' });
     const ob = evaluateBank(kotak, prof([patched])).obligations.loans[0].obligation;
     expect(ob).toEqual({ amount: 0, rule: 'Joint HL paid by co-applicant — 0% of EMI' });
+  });
+});
+
+describe('Axis Finance (9 Dec, policy v3): its list is used (TYPE-GRADE codes), unlisted not done, ICS band', () => {
+  const A = require('./underwritingAdapters');
+  const af = require('./axis_finance_pl_policy.json');
+  const chola = require('./chola_pl_policy.json');
+  const policies = ['axis_finance', 'axis', 'bandhan', 'chola', 'hdfc', 'icici', 'indusind', 'kotak', 'lt', 'poonawalla', 'tata', 'yes']
+    .map((k) => { const p = require(`./${k}_pl_policy.json`); return { bank_id: p.bank_id, policy: p }; });
+  const base = { netSalary: 80000, cibilScore: 760, city: 'Pune', credit: {}, loans: [], cards: [] };
+  const withCat = (cat, extra = {}) => ({ ...base, ...extra, company: { name: 'ACME', category: null, categoryConfirmed: true, categoriesByBank: { axis_finance_ltd: cat }, confirmedByBank: {} } });
+  // Every code in the Axis Finance company list in Supabase (9 Dec 2026), most rows first.
+  const LIST_CODES = ['UPC-C', 'UPC-D', 'U', 'UPC-B', 'SCH-B', 'HDC-B', 'UNC-C', 'UNC-B', 'UPC-A', 'UPC-AA', 'LPC-C', 'UNC-A', 'LPC-AA', 'HDC-A',
+    'GOV-C', 'KU', 'GOV-D', 'LPC-D', 'LPC-B', 'RIN-A', 'SCH-C', 'SCH-A', 'GOV-B', 'GOV-A', 'HDC-C', 'LPC-A', 'GOV-AA', 'OTH-C', 'GDF-D', 'NAF-B',
+    'SCH-D', 'GDF-C', 'REG-A', 'OTH-B', 'LPS-A', 'NAF-A', 'HDC-AA', 'UNC-D', 'OTH-D', 'PQ-U', 'HDC-D', 'UNC-AA', 'OTH-A', 'GDF-A', 'LPS-C', 'RIN-C',
+    'SCH-AA', 'RIN-B', 'NAF-C', 'RIN-AA'];
+  const groupOf = (code) => Object.values(af.eligibility.groups).find((g) => g.categories.includes(code));
+
+  test('policy v3: every list code is in a group, worked out with no reasons (AA → Super A / Govt, A–C → Flexi Plus, D / U → CAT D / U)', () => {
+    expect(af.policy_version).toBe('v3-2026-12-09');
+    for (const code of LIST_CODES) {
+      expect([code, !!groupOf(code)]).toEqual([code, true]);
+      expect([code, evaluateBank(af, withCat(code)).reasons]).toEqual([code, []]);
+    }
+    expect(groupOf('UPC-AA').label).toBe('Super CAT A & Govt (84 months)');
+    expect(groupOf('GOV-C').label).toBe('Super CAT A & Govt (84 months)');
+    expect(groupOf('UPC-C').label).toBe('Flexi Plus (72 months)');
+    expect(groupOf('GOV-D').label).toBe('Flexi Plus CAT D / U (60 months)');
+    expect(groupOf('KU').label).toBe('Flexi Plus CAT D / U (60 months)');
+    // KPROP / KPART / KPRO (495 rows) are not mapped yet (to confirm with the banker): groups_only
+    // gives a clear reason instead of a policy error.
+    expect(af.eligibility.groups_only).toBe(true);
+    for (const code of ['KPROP', 'KPART', 'KPRO']) {
+      expect(groupOf(code)).toBeUndefined();
+      expect(evaluateBank(af, withCat(code)).reasons)
+        .toEqual([`Axis Finance category "${code}" isn't covered by the policy yet — check with the Axis Finance banker`]);
+    }
+  });
+
+  test('company not found in the Axis Finance list: not eligible, unlisted not done', () => {
+    expect(evaluateBank(af, withCat(null)).reasons).toEqual(['Company not in Axis Finance category list (unlisted not allowed)']);
+  });
+
+  test('list used normally: Axis Finance is counted, not set aside, and is a picker only if its list were empty', () => {
+    expect(A.LISTS_NOT_IN_POLICY_CODES).toEqual([]);
+    const counted = A.countedListBanks(policies);
+    expect(counted).toEqual(expect.arrayContaining(['axis_finance_ltd', 'chola', 'indusind']));
+    expect(counted.filter((id) => ['kotak', 'hdfc_bank', 'icici', 'bandhan'].includes(id))).toEqual([]);   // Kotak manual; no groups to pick from
+    expect(Object.keys(A.noCompanyListBanks(policies, { axis_finance_ltd: 91292, chola: 0, indusind: 72682 }))).toEqual(['chola']);
+    expect(A.noCompanyListBanks(policies, { axis_finance_ltd: null })).toEqual({});
+    expect(A.noCompanyListBanks(policies, {})).toEqual({});
+  });
+
+  test('picker options fold aliases: AA (Super CAT A), A–D, U, one Government option, no Unlisted without unlisted rules', () => {
+    const pol = { company: { unlisted_allowed: false }, eligibility: { groups: {
+      S: { categories: ['AA', 'CAT AA', 'SUPER A', 'Super CAT A', 'CAT SUPER A', 'GOVERNMENT', 'Government', 'Central Government', 'State Government', 'PSU', 'GOVT'] },
+      F: { categories: ['A', 'CAT A', 'B', 'CAT B', 'C', 'CAT C'] },
+      DU: { categories: ['D', 'CAT D', 'U', 'CAT U'] } } } };
+    expect(A.categoryPickOptions(pol)).toEqual([
+      { value: 'AA', label: 'AA (Super CAT A)' }, { value: 'A', label: 'A' }, { value: 'B', label: 'B' }, { value: 'C', label: 'C' },
+      { value: 'D', label: 'D' }, { value: 'U', label: 'U' }, { value: 'GOVERNMENT', label: 'Government (Central / State / PSU)' },
+    ]);
+    expect(A.needsCategoryPick(A.categoryPickOptions(pol), '')).toBe(true);
+    expect(A.needsCategoryPick(A.categoryPickOptions(pol), 'C')).toBe(false);
+    expect(A.needsCategoryPick(A.categoryPickOptions(chola), '')).toBe(false);   // Chola: blank = Unlisted
+    expect(A.needsCategoryPick(null, '')).toBe(false);
+  });
+
+  test('ICS band: default Yellow; Red not done; CAT D / U only Green / Yellow', () => {
+    const run = (cat, band) => evaluateBank(af, withCat(cat, A.riskSegmentPatch({}, 'axis_finance_ltd', band, af.risk_segment.values)));
+    expect(run('UPC-C', null).reasons).toEqual([]);
+    expect(run('UPC-C', 'Red').reasons.join()).toMatch(/ICS band Red: not done/);
+    expect(run('UPC-D', 'Amber').reasons.join()).toMatch(/ICS band Amber: not done under Flexi Plus CAT D \/ U \(60 months\)/);
+    expect(run('KU', 'Green').reasons).toEqual([]);
   });
 });

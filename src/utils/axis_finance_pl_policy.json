@@ -1,0 +1,846 @@
+{
+  "bank": "Axis Finance",
+  "bank_id": "axis_finance_ltd",
+  "own_bank_match": [
+    "AXIS FIN",
+    "AXISFIN",
+    "AXIS FINANCE"
+  ],
+  "product": "Personal Loan (salaried)",
+  "policy_version": "v3-2026-12-09",
+  "sources": {
+    "rules": "Axis Finance Flexi Plus CAT D/U circular (Dec 2026) + Gauri's filled template, 8 Dec 2026"
+  },
+  "risk_segment": {
+    "name": "ICS band",
+    "values": [
+      "Green",
+      "Yellow",
+      "Amber",
+      "Red"
+    ],
+    "default": "Yellow",
+    "allowed": [
+      "Green",
+      "Yellow",
+      "Amber"
+    ],
+    "note": "Axis Finance system decides the ICS band; Red not done; CAT D/U only Green / Yellow. Default Yellow until the agent picks"
+  },
+  "eligibility": {
+    "method": "FOIR 70% by product (CAT D/U: 60/65/70 by NTH)",
+    "combine": "lower",
+    "groups": {
+      "SUPER_A_GOVT": {
+        "label": "Super CAT A & Govt (84 months)",
+        "categories": [
+          "AA",
+          "CAT AA",
+          "SUPER A",
+          "Super CAT A",
+          "CAT SUPER A",
+          "GOVERNMENT",
+          "Government",
+          "Central Government",
+          "State Government",
+          "PSU",
+          "GOVT",
+          "GDF-AA",
+          "GOV-A",
+          "GOV-AA",
+          "GOV-B",
+          "GOV-C",
+          "HDC-AA",
+          "LPC-AA",
+          "SCH-AA",
+          "UNC-AA",
+          "UPC-AA",
+          "RIN-AA"
+        ],
+        "foir_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": null,
+            "foir_pct": 70
+          }
+        ],
+        "tenure_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": null,
+            "months": [
+              84
+            ]
+          }
+        ],
+        "balance_transfer": {
+          "product_types": [
+            "PL"
+          ],
+          "card_bt": false,
+          "max_total": 5
+        },
+        "note": "Only term-loan BT (no app-loan or card BT), up to 5 BTs"
+      },
+      "FLEXI_PLUS": {
+        "label": "Flexi Plus (72 months)",
+        "categories": [
+          "A",
+          "CAT A",
+          "B",
+          "CAT B",
+          "C",
+          "CAT C",
+          "GDF-A",
+          "GDF-B",
+          "GDF-C",
+          "HDC-A",
+          "HDC-B",
+          "HDC-C",
+          "LPC-A",
+          "LPC-B",
+          "LPC-C",
+          "LPS-A",
+          "LPS-C",
+          "NAF-A",
+          "NAF-B",
+          "NAF-C",
+          "OTH-A",
+          "OTH-B",
+          "OTH-C",
+          "REG-A",
+          "RIN-A",
+          "RIN-B",
+          "RIN-C",
+          "SCH-A",
+          "SCH-B",
+          "SCH-C",
+          "UNC-A",
+          "UNC-B",
+          "UNC-C",
+          "UPC-A",
+          "UPC-B",
+          "UPC-C",
+          "SCH B"
+        ],
+        "foir_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": null,
+            "foir_pct": 70
+          }
+        ],
+        "tenure_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": null,
+            "months": [
+              72
+            ]
+          }
+        ],
+        "balance_transfer": {
+          "product_types": [
+            "PL"
+          ],
+          "card_bt": true,
+          "max_cards": 5,
+          "max_total": 7
+        },
+        "note": "Term loan + card BT, up to 7 BTs. All-in-one (app loans too, 12 BTs, 60 months; Amber 48 months) is the alternative"
+      },
+      "DU": {
+        "label": "Flexi Plus CAT D / U (60 months)",
+        "categories": [
+          "D",
+          "CAT D",
+          "U",
+          "CAT U",
+          "GOV-D",
+          "HDC-D",
+          "LPC-D",
+          "OTH-D",
+          "SCH-D",
+          "UNC-D",
+          "UPC-D",
+          "GDF-D",
+          "KU",
+          "PQ-U"
+        ],
+        "risk_segments_allowed": [
+          "Green",
+          "Yellow"
+        ],
+        "foir_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": 60000,
+            "foir_pct": 60
+          },
+          {
+            "salary_min_incl": 60000,
+            "salary_max_excl": 150001,
+            "foir_pct": 65
+          },
+          {
+            "salary_min_incl": 150001,
+            "salary_max_excl": null,
+            "foir_pct": 70
+          }
+        ],
+        "tenure_slabs": [
+          {
+            "salary_min_incl": 0,
+            "salary_max_excl": null,
+            "months": [
+              60
+            ]
+          }
+        ],
+        "balance_transfer": {
+          "product_types": [
+            "PL"
+          ],
+          "card_bt": true,
+          "max_total": 5,
+          "max_total_credit_outstanding_multiple": 5
+        },
+        "note": "No multiplier; BT not allowed when total credit outstanding is above 5 × NTH; max 5 accounts"
+      }
+    },
+    "roi_slabs_by_loan_amount": [
+      {
+        "categories": [
+          "D",
+          "CAT D",
+          "U",
+          "CAT U",
+          "GOV-D",
+          "HDC-D",
+          "LPC-D",
+          "OTH-D",
+          "SCH-D",
+          "UNC-D",
+          "UPC-D",
+          "GDF-D",
+          "KU",
+          "PQ-U"
+        ],
+        "loan_min_incl": 0,
+        "loan_max_excl": null,
+        "risk_segment": "Green",
+        "roi_pct": 16.5,
+        "label": "CAT D/U Green"
+      },
+      {
+        "categories": [
+          "D",
+          "CAT D",
+          "U",
+          "CAT U",
+          "GOV-D",
+          "HDC-D",
+          "LPC-D",
+          "OTH-D",
+          "SCH-D",
+          "UNC-D",
+          "UPC-D",
+          "GDF-D",
+          "KU",
+          "PQ-U"
+        ],
+        "loan_min_incl": 0,
+        "loan_max_excl": null,
+        "risk_segment": "Yellow",
+        "roi_pct": 17.5,
+        "label": "CAT D/U Yellow"
+      },
+      {
+        "categories": [
+          "AA",
+          "CAT AA",
+          "SUPER A",
+          "Super CAT A",
+          "CAT SUPER A",
+          "GOVERNMENT",
+          "Government",
+          "Central Government",
+          "State Government",
+          "PSU",
+          "GOVT",
+          "GDF-AA",
+          "GOV-A",
+          "GOV-AA",
+          "GOV-B",
+          "GOV-C",
+          "HDC-AA",
+          "LPC-AA",
+          "SCH-AA",
+          "UNC-AA",
+          "UPC-AA",
+          "A",
+          "CAT A",
+          "B",
+          "CAT B",
+          "C",
+          "CAT C",
+          "GDF-A",
+          "GDF-B",
+          "GDF-C",
+          "HDC-A",
+          "HDC-B",
+          "HDC-C",
+          "LPC-A",
+          "LPC-B",
+          "LPC-C",
+          "LPS-A",
+          "LPS-C",
+          "NAF-A",
+          "NAF-B",
+          "NAF-C",
+          "OTH-A",
+          "OTH-B",
+          "OTH-C",
+          "REG-A",
+          "RIN-A",
+          "RIN-B",
+          "RIN-C",
+          "SCH-A",
+          "SCH-B",
+          "SCH-C",
+          "UNC-A",
+          "UNC-B",
+          "UNC-C",
+          "UPC-A",
+          "UPC-B",
+          "UPC-C",
+          "SCH B",
+          "RIN-AA"
+        ],
+        "loan_min_incl": 0,
+        "loan_max_excl": null,
+        "roi_pct": 14.5,
+        "label": "AA–C / Govt"
+      }
+    ],
+    "roi_note": "AA–C & Govt 14.5%; CAT D/U Green 16.5% / Yellow 17.5%",
+    "max_loan": 5000000,
+    "min_cibil": 700,
+    "category_caps": [
+      {
+        "categories": [
+          "AA",
+          "CAT AA",
+          "SUPER A",
+          "Super CAT A",
+          "CAT SUPER A",
+          "GOVERNMENT",
+          "Government",
+          "Central Government",
+          "State Government",
+          "PSU",
+          "GOVT",
+          "GDF-AA",
+          "GOV-A",
+          "GOV-AA",
+          "GOV-B",
+          "GOV-C",
+          "HDC-AA",
+          "LPC-AA",
+          "SCH-AA",
+          "UNC-AA",
+          "UPC-AA",
+          "A",
+          "CAT A",
+          "B",
+          "CAT B",
+          "GDF-A",
+          "GDF-B",
+          "HDC-A",
+          "HDC-B",
+          "LPC-A",
+          "LPC-B",
+          "LPS-A",
+          "NAF-A",
+          "NAF-B",
+          "OTH-A",
+          "OTH-B",
+          "REG-A",
+          "RIN-A",
+          "RIN-B",
+          "SCH-A",
+          "SCH-B",
+          "UNC-A",
+          "UNC-B",
+          "UPC-A",
+          "UPC-B",
+          "SCH B",
+          "RIN-AA"
+        ],
+        "cap": 5000000
+      },
+      {
+        "categories": [
+          "C",
+          "CAT C",
+          "GDF-C",
+          "HDC-C",
+          "LPC-C",
+          "LPS-C",
+          "NAF-C",
+          "OTH-C",
+          "RIN-C",
+          "SCH-C",
+          "UNC-C",
+          "UPC-C"
+        ],
+        "cap": 3000000,
+        "note": "CAT C ₹30L (+10% case to case)"
+      },
+      {
+        "categories": [
+          "D",
+          "CAT D",
+          "U",
+          "CAT U",
+          "GOV-D",
+          "HDC-D",
+          "LPC-D",
+          "OTH-D",
+          "SCH-D",
+          "UNC-D",
+          "UPC-D",
+          "GDF-D",
+          "KU",
+          "PQ-U"
+        ],
+        "cap": 2000000
+      },
+      {
+        "categories": [
+          "AA",
+          "CAT AA",
+          "SUPER A",
+          "Super CAT A",
+          "CAT SUPER A",
+          "GOVERNMENT",
+          "Government",
+          "Central Government",
+          "State Government",
+          "PSU",
+          "GOVT",
+          "GDF-AA",
+          "GOV-A",
+          "GOV-AA",
+          "GOV-B",
+          "GOV-C",
+          "HDC-AA",
+          "LPC-AA",
+          "SCH-AA",
+          "UNC-AA",
+          "UPC-AA",
+          "A",
+          "CAT A",
+          "B",
+          "CAT B",
+          "C",
+          "CAT C",
+          "GDF-A",
+          "GDF-B",
+          "GDF-C",
+          "HDC-A",
+          "HDC-B",
+          "HDC-C",
+          "LPC-A",
+          "LPC-B",
+          "LPC-C",
+          "LPS-A",
+          "LPS-C",
+          "NAF-A",
+          "NAF-B",
+          "NAF-C",
+          "OTH-A",
+          "OTH-B",
+          "OTH-C",
+          "REG-A",
+          "RIN-A",
+          "RIN-B",
+          "RIN-C",
+          "SCH-A",
+          "SCH-B",
+          "SCH-C",
+          "UNC-A",
+          "UNC-B",
+          "UNC-C",
+          "UPC-A",
+          "UPC-B",
+          "UPC-C",
+          "SCH B",
+          "D",
+          "CAT D",
+          "U",
+          "CAT U",
+          "GOV-D",
+          "HDC-D",
+          "LPC-D",
+          "OTH-D",
+          "SCH-D",
+          "UNC-D",
+          "UPC-D",
+          "GDF-D",
+          "KU",
+          "PQ-U",
+          "RIN-AA"
+        ],
+        "ntc": true,
+        "cap": 700000,
+        "note": "CIBIL -1"
+      }
+    ],
+    "groups_only": true
+  },
+  "min_net_salary": {
+    "_all": 35000
+  },
+  "min_net_salary_note": "₹35K net (metro / urban); semi-urban ₹25K, rural ₹20K — city lists TO CONFIRM",
+  "company": {
+    "unlisted_allowed": false,
+    "excluded_categories": [
+      "DELIST",
+      "Delist",
+      "Negative"
+    ],
+    "category_source": "Axis Finance list (to get from banker)",
+    "note": "Unlisted not done — company can be got listed if 3+ years old",
+    "category_codes_note": "Axis Finance list codes are TYPE-GRADE (UPC private, LPC listed, GOV govt, SCH school, HDC hospital, UNC, RIN, GDF, NAF, REG, OTH, LPS): grade AA → Super CAT A product; A/B/C → Flexi Plus; D/U → CAT D/U; GOV-AA/A/B/C → Govt product (84 months), GOV-D → D/U; KU / PQ-U → U (CAT D/U); KPART, KPROP, KPRO not mapped yet (to confirm)"
+  },
+  "first_time_borrower": {
+    "trigger": "ntc_only",
+    "cap": 700000,
+    "note": "CIBIL -1: max ₹7L; if rented, PA verification compulsory"
+  },
+  "co_applicant_income": true,
+  "other_income": {
+    "monthly_incentive": {
+      "pct": 100
+    },
+    "note": "Only incentive (average) counted; co-applicant can be added"
+  },
+  "balance_transfer": {
+    "min_emis_paid": {
+      "bank": 3,
+      "nbfc": 3
+    },
+    "nbfc_mode": "all_except",
+    "lender_blacklist": [],
+    "nbfc_whitelist": [
+      {
+        "name": "L&T Finance",
+        "match": [
+          "L&T FIN",
+          "L AND T FIN",
+          "LT FINANCE",
+          "LTFIN",
+          "LTFS",
+          "L&TFIN",
+          "LNTFIN",
+          "LNT FIN"
+        ]
+      },
+      {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ]
+      },
+      {
+        "name": "Bajaj Finance",
+        "match": [
+          "BAJAJ FIN",
+          "BAJAJFIN"
+        ]
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ]
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ]
+      },
+      {
+        "name": "Tata Capital",
+        "match": [
+          "TATA CAPITAL",
+          "TATA CAP",
+          "TATACAP",
+          "TCL",
+          "TCFSL"
+        ]
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ]
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ]
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ]
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ]
+      },
+      {
+        "name": "Navi Finserv",
+        "match": [
+          "NAVI"
+        ]
+      },
+      {
+        "name": "Poonawalla Fincorp",
+        "match": [
+          "POONAWALLA",
+          "POONAWALA",
+          "PFL",
+          "POONAFIN"
+        ]
+      },
+      {
+        "name": "Fibe",
+        "match": [
+          "FIBE",
+          "EARLYSALARY",
+          "EARLY SALARY",
+          "SOCIAL WORTH"
+        ],
+        "confirm": true
+      },
+      {
+        "name": "KreditBee",
+        "match": [
+          "KREDITBEE",
+          "KREDIT BEE",
+          "KRAZYBEE",
+          "KRAZY BEE"
+        ],
+        "confirm": true
+      }
+    ],
+    "lender_lock_in": [
+      {
+        "name": "Aditya Birla Capital",
+        "match": [
+          "ADITYA BIRLA",
+          "ADBIRLA",
+          "ABFL",
+          "ABCL"
+        ],
+        "months": 3
+      },
+      {
+        "name": "Axis Finance",
+        "match": [
+          "AXIS FIN",
+          "AXISFIN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Hero FinCorp",
+        "match": [
+          "HERO FIN",
+          "HEROFIN"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Cholamandalam",
+        "match": [
+          "CHOLAMANDALAM",
+          "CHOLA"
+        ],
+        "months": 6
+      },
+      {
+        "name": "InCred Finance",
+        "match": [
+          "INCRED"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Finnable",
+        "match": [
+          "FINNABLE",
+          "FINABLE"
+        ],
+        "months": 6
+      },
+      {
+        "name": "TVS Credit",
+        "match": [
+          "TVS CREDIT",
+          "TVSCREDIT"
+        ],
+        "months": 6
+      },
+      {
+        "name": "Yes Bank",
+        "match": [
+          "YES BANK"
+        ],
+        "months": 12
+      },
+      {
+        "name": "IndusInd Bank",
+        "match": [
+          "INDUSIND"
+        ],
+        "months": 12
+      },
+      {
+        "name": "Bandhan Bank",
+        "match": [
+          "BANDHAN"
+        ],
+        "months": 12
+      },
+      {
+        "name": "IDFC First Bank",
+        "match": [
+          "IDFC"
+        ],
+        "months": 12
+      }
+    ],
+    "lender_lock_in_note": "Lock-in of the lender being closed (Gauri, 2 Dec 2026): ABCL 3 months; Hero, Chola, InCred, Finnable, TVS 6; Axis Finance, Yes, IndusInd, Bandhan, IDFC 12; others (L&T, Bajaj, Tata, Navi, Poonawalla, HDFC, ICICI, Axis Bank, Kotak, PSU / small finance banks, South Indian) after 1 month — taking bank’s minimum EMIs apply",
+    "min_outstanding": 50000,
+    "own_bank_loans": "top_up",
+    "top_up_min_emis": 3,
+    "top_up_note": "Axis Finance top-up after 3 EMIs",
+    "card_bt": true,
+    "max_cards": 5,
+    "max_total": 7,
+    "note": "Anything after 3 EMIs; 5 cards (7 with deviation); OD / flexi taken; foreclosure letter needed; no BT if 3 bounces"
+  },
+  "obligations": {
+    "credit_card": {
+      "pct_of_outstanding": 5,
+      "exempt_if_total_outstanding_lte_net_salary": false,
+      "prelogin_paydown": "all",
+      "rule": "5% of outstanding; paid before login accepted with proof"
+    },
+    "pct_by_type": {
+      "GOLD": 1,
+      "OD": 2,
+      "KCC": 0,
+      "AGRI": 0
+    },
+    "home_loan_joint": {
+      "applicant_pays_pct": 100,
+      "both_pct": 50,
+      "paid_by_co_applicant_pct": 0,
+      "rule": "Applicant pays 100%; both 50% (co-applicant transferring funds); co-applicant pays 0%",
+      "condition": "Co-applicant (spouse) with good income and obligations within FOIR — tick 'Co-applicant income OK'"
+    },
+    "loan_with_emis_remaining_lte": 3
+  },
+  "credit_rules": {
+    "card_dpd_recent_months": 3
+  },
+  "hard_rejects": [
+    {
+      "rule": "unlisted_company"
+    },
+    {
+      "rule": "below_min_salary_for_category"
+    },
+    {
+      "rule": "own_bank_settlement_or_writeoff"
+    },
+    {
+      "rule": "own_bank_bad_history"
+    },
+    {
+      "rule": "recent_dpd_loans_12m"
+    },
+    {
+      "rule": "heavy_dpd_late_payments_across_all_trades"
+    },
+    {
+      "rule": "settlement_or_writeoff_without_fresh_loan_after"
+    },
+    {
+      "rule": "settlement_or_writeoff_with_fresh_loan_after"
+    }
+  ],
+  "enquiries": {
+    "max_30d": 5,
+    "max_90d": 11,
+    "count_types": [
+      "Personal Loan"
+    ],
+    "deviation_possible": false,
+    "note": "5 in 30 days, 11 in 90 days, no deviation"
+  },
+  "own_bank_enquiry_block": {
+    "days": 30,
+    "products": [
+      "Personal Loan"
+    ],
+    "note": "Own Axis Finance PL enquiry within 30 days blocks login"
+  },
+  "subject_to_closure_allowed": true,
+  "checklist": [
+    "Age 23–58",
+    "Experience: AA–C 3 yrs total; CAT D/U 2 yrs total + 1 yr current, or 3 yrs total + 6 months current; current-year job stability documented",
+    "ICS band decided by Axis Finance system — Red not done; CAT D/U only Green / Yellow",
+    "Bachelor: PA pincode must be listed; own house proof (OHP) compulsory",
+    "CIBIL -1: max ₹7L; rented → PA verification compulsory",
+    "BT: foreclosure letter needed; no BT if 3 EMI bounces; CAT D/U: no BT if total credit outstanding above 5 × NTH",
+    "Subject to closure allowed; genuine funds",
+    "Surrogate product (CIBIL + banking, listed company): up to ₹10L, rate by system"
+  ],
+  "product_info": {
+    "rate": "AA–C / Govt 14.5%; CAT D/U Green 16.5% / Yellow 17.5%",
+    "processing_fee": "May vary",
+    "foreclosure": "After 12 months, 4% throughout",
+    "part_payment": "3%, unlimited",
+    "insurance": "May vary",
+    "loan_amount": "₹1L – ₹50L (C ₹30L, D/U ₹20L)",
+    "tenure": "Super A / Govt 84 months, Flexi Plus 72, CAT D/U 60"
+  },
+  "open_items": [
+    "Company category list",
+    "Multiplier for AA–C ('minimum 25 to 30') — grid and whether lower of FOIR & multiplier applies",
+    "Which category is 'Super CAT A' (AA?)",
+    "Semi-urban / rural city lists (₹25K / ₹20K minimum)",
+    "Settlement / write-off norms",
+    "All-in-one product (app-loan BT, 12 BTs, 60 / 48 months) as separate option?",
+    "KPART / KPROP / KPRO codes in the employer master (partnership / proprietorship?) — which product?"
+  ]
+}
