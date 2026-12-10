@@ -1115,3 +1115,9 @@ test('Axis Finance: a list code the policy does not cover gives a clear reason, 
   expect(r.status).toBe('NOT_ELIGIBLE');
   expect(r.reasons.join()).toMatch(/Axis Finance category "KPROP" isn't covered by the policy yet/);
 });
+
+test('Quarterly incentive counted at a bank that has only a quarterly rule (Chola 50%)', () => {
+  const r = evaluateBank(chola, { netSalary: 198000, grossSalary: 230000, cibilScore: 787, ownHouse: true, city: 'Pune', loans: [], cards: [], credit: {},
+    otherIncome: { quarterlyIncentiveNet: 64382 }, company: { categoriesByBank: { chola: 'CAT A' } } });
+  expect(r.otherIncome.total).toBe(10730);   // ₹64,382 ÷ 3 × 50%
+});

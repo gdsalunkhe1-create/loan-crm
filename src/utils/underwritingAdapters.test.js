@@ -2099,3 +2099,53 @@ describe('Axis Finance (9 Dec, policy v3): its list is used (TYPE-GRADE codes), 
     expect(run('KU', 'Green').reasons).toEqual([]);
   });
 });
+
+test('Income used by each bank: net ₹1,98,000 + quarterly ₹64,382', () => {
+  const { incomeByBankRows } = require('./underwritingAdapters');
+  const { fmtINR } = require('./underwritingEngine');
+  const ids = ['kotak', 'axis', 'yes', 'bandhan', 'lt', 'tata', 'poonawalla', 'chola', 'hdfc', 'icici', 'indusind', 'axis_finance'];
+  const draft = { netSalary: 198000, coApplicantNetSalary: 50000, otherIncome: { quarterlyIncentiveNet: 64382 } };
+  const entries = ids.map((id) => {
+    const p = require(`./${id}_pl_policy.json`);
+    const co = p.co_applicant_income ? 50000 : 0;
+    const result = evaluateBank(p, { ...draft, grossSalary: 230000, cibilScore: 787, ownHouse: true, city: 'Pune', loans: [], cards: [], credit: {}, company: { category: 'CAT A' } });
+    return { bankId: id, label: id, salaryBase: 198000 + co, coApplicantAdded: co, result };
+  });
+  const rows = Object.fromEntries(incomeByBankRows(entries, draft, fmtINR).map((r) => [r.bankId, r]));
+  const oi = (id) => rows[id].added - entries.find((e) => e.bankId === id).coApplicantAdded;
+  expect(oi('kotak')).toBe(15022);
+  expect(rows.kotak.items[0]).toBe('Quarterly ₹21,461 × 70%');
+  ['axis', 'yes', 'bandhan', 'lt', 'tata', 'poonawalla', 'chola'].forEach((id) => expect(oi(id)).toBe(10730));
+  expect(rows.chola.items[0]).toBe('Quarterly ₹21,461 × 50%');
+  ['hdfc', 'icici', 'indusind', 'axis_finance'].forEach((id) => {
+    expect(oi(id)).toBe(0);
+    expect(rows[id].notCounted).toContain('Quarterly — not counted');
+  });
+  // Co-applicant salary sits in "counted other income" where the bank adds it, else "not counted".
+  ids.forEach((id) => {
+    const r = rows[id];
+    expect(r.net).toBe(198000);
+    expect(r.used).toBe(r.net + r.added);
+    if (entries.find((e) => e.bankId === id).coApplicantAdded) expect(r.items).toContain('Co-applicant ₹50,000 × 100%');
+    else expect(r.notCounted).toContain('Co-applicant — not counted');
+  });
+});
+
+test('Income used by each bank: rent entered but not verified', () => {
+  const { incomeByBankRows } = require('./underwritingAdapters');
+  const { fmtINR } = require('./underwritingEngine');
+  const run = (id, rentVerified) => {
+    const p = require(`./${id}_pl_policy.json`);
+    const draft = { netSalary: 198000, otherIncome: { rentMonthly: 30000, rentVerified } };
+    const result = evaluateBank(p, { ...draft, grossSalary: 230000, cibilScore: 787, ownHouse: true, city: 'Pune', loans: [], cards: [], credit: {}, company: { category: 'CAT A' } });
+    return incomeByBankRows([{ bankId: id, label: id, salaryBase: 198000, result }], draft, fmtINR)[0];
+  };
+  // Kotak counts verified rent: unticked = "(not verified)", ticked = counted.
+  expect(run('kotak', false).notCounted).toEqual(['Rent — not counted (not verified)']);
+  expect(run('kotak', false).added).toBe(0);
+  expect(run('kotak', true).notCounted).toEqual([]);
+  expect(run('kotak', true).added).toBeGreaterThan(0);
+  // HDFC has no rental rule: verifying would not help, so no "(not verified)".
+  expect(run('hdfc', false).notCounted).toEqual(['Rent — not counted']);
+  expect(run('hdfc', true).notCounted).toEqual(['Rent — not counted']);
+});

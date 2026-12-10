@@ -674,6 +674,52 @@ export function openIncomeHints(hints, draft) {
 }
 const acceptText = (a) => (a.key === 'co_applicant' ? a.label : `${a.label} ${a.pct}%${a.capPct != null ? ` (up to ${a.capPct}% of salary)` : ''}`);
 
+// "Income used by each bank" table. Short names for the engine's otherIncome.lines keys;
+// a 'bonus' line labelled with quarterly is one combined bonus + quarterly rule.
+const OI_SHORT = { bonus: 'Bonus', quarterly: 'Quarterly', incentive: 'Monthly incentive', rent: 'Rent', pension: 'Pension', consulting: 'Consulting' };
+const isCombinedBonus = (l) => l.key === 'bonus' && /quarterly/i.test(l.label);
+const oiLineShort = (l) => (isCombinedBonus(l) ? 'Bonus + quarterly' : OI_SHORT[l.key] || l.label);
+// [draft.otherIncome field, short name, counted by this bank (from its lines)]
+const OI_ENTERED = [
+  ['bonusAnnualNet', 'Bonus', (ls) => ls.some((l) => l.key === 'bonus')],
+  ['quarterlyIncentiveNet', 'Quarterly', (ls) => ls.some((l) => l.key === 'quarterly' || isCombinedBonus(l))],
+  ['monthlyIncentiveAvg6m', 'Monthly incentive', (ls) => ls.some((l) => l.key === 'incentive')],
+  ['rentMonthly', 'Rent', (ls) => ls.some((l) => l.key === 'rent')],
+  ['pensionMonthly', 'Pension', (ls) => ls.some((l) => l.key === 'pension')],
+  ['consultingMonthly', 'Consulting', (ls) => ls.some((l) => l.key === 'consulting')],
+];
+// True when anything on top of net salary is entered (other income or co-applicant salary).
+export function hasAnyOtherIncome(draft) {
+  const oi = (draft && draft.otherIncome) || {};
+  return OI_ENTERED.some(([k]) => oi[k] > 0) || ((draft && draft.coApplicantNetSalary) > 0);
+}
+// One row per result entry (same order): net salary, counted other income (with "Quarterly ₹21,461 × 50%"
+// items), income used, and entered items this bank ignores ("Quarterly — not counted"). entry.coApplicantAdded = co-applicant
+// salary the engine added (banks with co_applicant_income); it moves from net salary to other income here.
+// Banks still waiting for input (no result.otherIncome) get { ready: false }.
+export function incomeByBankRows(entries, draft, fmtAmount) {
+  const oi = (draft && draft.otherIncome) || {};
+  const coEntered = Math.max(0, (draft && draft.coApplicantNetSalary) || 0);
+  return (entries || []).map((e) => {
+    const res = e.result && e.result.otherIncome;
+    if (!res) return { bankId: e.bankId, label: e.label, ready: false };
+    const co = e.coApplicantAdded || 0;
+    const items = res.lines.map((l) => {
+      const capped = Math.round(l.raw * l.pct / 100) > l.amount + 1;
+      return `${oiLineShort(l)} ${fmtAmount(l.raw)} × ${l.pct}%${capped ? ` (capped at ${fmtAmount(l.amount)})` : ''}`;
+    });
+    if (co > 0) items.push(`Co-applicant ${fmtAmount(co)} × 100%`);
+    // Rent the bank would count once verified (engine warns "Rental income not counted") gets "(not verified)".
+    const rentUnverified = ((e.result && e.result.warnings) || []).some((w) => /^Rental income not counted/.test(w));
+    const notCounted = OI_ENTERED.filter(([k, , counted]) => oi[k] > 0 && !counted(res.lines))
+      .map(([k, name]) => `${name} — not counted${k === 'rentMonthly' && rentUnverified ? ' (not verified)' : ''}`);
+    if (coEntered > 0 && !(co > 0)) notCounted.push('Co-applicant — not counted');
+    const net = Math.max(0, (e.salaryBase || 0) - co);
+    const added = res.total + co;
+    return { bankId: e.bankId, label: e.label, ready: true, net, added, items, used: net + added, notCounted };
+  });
+}
+
 // Light-blue "can raise eligibility" box: { kind: 'needed' | 'gain', text } or null.
 export function incomeHintText(result, bankLabel, draft, fmtAmount) {
   const h = result && result.incomeHints;

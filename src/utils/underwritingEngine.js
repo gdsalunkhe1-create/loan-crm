@@ -128,6 +128,7 @@ function otherIncomeFor(policy, profile) {
     add('bonus', 'Bonus', (oi.bonusAnnualNet || 0) / 12, seg(rules.bonus), rules.bonus.cap_pct_of_salary);
     add('quarterly', 'Quarterly incentives', (oi.quarterlyIncentiveNet || 0) / 3, seg(rules.quarterly), rules.quarterly.cap_pct_of_salary);
   } else if (rules.bonus) add('bonus', 'Bonus & quarterly incentives', (oi.bonusAnnualNet || 0) / 12 + (oi.quarterlyIncentiveNet || 0) / 3, seg(rules.bonus), rules.bonus.cap_pct_of_salary);
+  else if (rules.quarterly) add('quarterly', 'Quarterly incentives', (oi.quarterlyIncentiveNet || 0) / 3, seg(rules.quarterly), rules.quarterly.cap_pct_of_salary);   // e.g. Chola: quarterly only
   if (rules.monthly_incentive) add('incentive', 'Monthly incentives (6-month avg)', oi.monthlyIncentiveAvg6m, rules.monthly_incentive.pct, rules.monthly_incentive.cap_pct_of_salary);
   if (rules.rental && oi.rentVerified) add('rent', 'Rental income', oi.rentMonthly, seg(rules.rental), rules.rental.cap_pct_of_salary);
   if (rules.pension) add('pension', 'Pension', oi.pensionMonthly, rules.pension.pct, rules.pension.cap_pct_of_salary);

@@ -33,6 +33,7 @@ import {
   CARD_TREATMENTS, cardTreatmentChoice, cardTreatmentPatch, cardTreatmentNote, cardRuleText, btSummary,
   eligibilityRuleLabel, upsideLine, isLowBandNote, goldLoanSuggestion,
   eligibleBadgeText, goodProfileChoice, goodProfilePatch, goodProfileWhyText, warningField, payslipCity,
+  hasAnyOtherIncome, incomeByBankRows,
 } from '../utils/underwritingAdapters';
 import {
   parseCibilFile, parseBankStatementFile, parsePayslipFile, matchEmployerToCompanyList, READ_TIMEOUT_MSG,
@@ -563,7 +564,8 @@ export default function UnderwritingDesk({ userId, orgId }) {
         const jointHl = (profile.loans || []).some(isUntickedJointHl)
           ? jointHlIfTicked(profile.loans, evaluateBank(p.policy, { ...profile, ...tickJointHlPatch(profile.loans) }))
           : null;
-        return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, bureauTier, salaryBase, productInfo: p.policy?.product_info || null,
+        const coApplicantAdded = p.policy?.co_applicant_income ? Math.max(0, draft.coApplicantNetSalary || 0) : 0;
+        return { bankId: p.bank_id, version: p.version, label, scorecard, riskSegment, bureauTier, salaryBase, coApplicantAdded, productInfo: p.policy?.product_info || null,
           topUpNote: ownBankTopUpNote(p.policy, profile.loans),
           cardRule: cardRuleText(p.policy, result.obligations && result.obligations.cards),
           categoryPick, closeAll, jointHl, result };
@@ -746,6 +748,7 @@ export default function UnderwritingDesk({ userId, orgId }) {
             <AskCustomerPanel rows={askRows} onAdd={focusIncomeField} onDismiss={dismissAsk} onHlYes={applyHlCoApplicant} />
           )}
           {goldHint && <GoldLoanHint hint={goldHint} onPick={focusBankCategory} />}
+          <IncomeByBankTable entries={shownResults} draft={draft} />
           {askPopup && askRows.length > 0 && (
             <AskCustomerPopup
               rows={askRows}
@@ -2548,6 +2551,9 @@ function OtherIncomeTable({ otherIncome, netSalary }) {
   const cols = ['Income item', 'Entered', 'Counted %', 'Added per month'];
   return (
     <div style={{ marginTop: '12px', overflowX: 'auto' }}>
+      <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+        Income used: {fmtINR((netSalary || 0) + otherIncome.total)}/month (salary {fmtINR(netSalary)} + other income {fmtINR(otherIncome.total)})
+      </div>
       <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: '420px' }}>
         <thead><tr>{cols.map((h, i) => <th key={h} style={{ ...th, textAlign: i === 0 ? 'left' : 'right' }}>{h}</th>)}</tr></thead>
         <tbody>
@@ -2561,13 +2567,48 @@ function OtherIncomeTable({ otherIncome, netSalary }) {
           ))}
         </tbody>
       </table>
-      <div style={{ fontSize: '12px', color: '#48506b', marginTop: '4px', textAlign: 'right' }}>
-        Eligibility on <b>{fmtINR((netSalary || 0) + otherIncome.total)}/month</b>
-      </div>
     </div>
   );
 }
 
+// "Income used by each bank": collapsible, above Bank results, rows in result-card order.
+function IncomeByBankTable({ entries, draft }) {
+  const [open, setOpen] = useState(true);
+  if (!hasAnyOtherIncome(draft) || !entries.length) return null;
+  const rows = incomeByBankRows(entries, draft, fmtINR);
+  const top = Math.max(...rows.filter((r) => r.ready).map((r) => r.used));
+  const sub = { fontSize: '11px', color: '#9aa1b2', fontWeight: 400, lineHeight: 1.4 };
+  const cols = ['Bank', 'Net salary', '+ Counted other income', '= Income used', 'Not counted'];
+  return (
+    <div style={{ ...card, padding: '12px 16px' }}>
+      <button style={{ ...btnLink, fontWeight: 700 }} onClick={() => setOpen(!open)}>Income used by each bank {open ? '▾' : '▸'}</button>
+      {open && (
+        <div style={{ marginTop: '6px', overflowX: 'auto' }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: '640px', fontSize: '12px' }}>
+            <thead><tr>{cols.map((h, i) => <th key={h} style={{ ...th, textAlign: i === 0 || i === 4 ? 'left' : 'right' }}>{h}</th>)}</tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.bankId}>
+                  <td style={{ ...td, fontWeight: 600, verticalAlign: 'top' }}>{r.label}</td>
+                  <td style={{ ...td, ...num, verticalAlign: 'top' }}>{r.ready ? fmtINR(r.net) : dash}</td>
+                  <td style={{ ...td, ...num, verticalAlign: 'top' }}>
+                    {r.ready ? <>{fmtINR(r.added)}{r.items.map((t) => <div key={t} style={sub}>{t}</div>)}</> : dash}
+                  </td>
+                  <td style={{ ...td, ...num, verticalAlign: 'top', fontWeight: 700, ...(r.ready && r.used === top ? { color: GREEN, background: '#f0fdf4' } : {}) }}>
+                    {r.ready ? fmtINR(r.used) : dash}
+                  </td>
+                  <td style={{ ...td, ...sub, fontSize: '12px', verticalAlign: 'top' }}>
+                    {!r.ready ? 'Waiting for input' : r.notCounted.length ? r.notCounted.map((n) => <div key={n}>{n}</div>) : dash}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const GREEN = '#166534';
 const MUTED = '#9aa1b2';
