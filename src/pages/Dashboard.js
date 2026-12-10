@@ -5975,6 +5975,8 @@ export default function Dashboard({ session }) {
     const [resetLoading,setResetLoading]   =useState(false)
     const [stats,setStats]                 =useState({total:0,active_agents:0,team_leaders:0,inactive:0})
     const [adminLeads,setAdminLeads]       =useState([])
+    const [reassignTrail,setReassignTrail]=useState({}) // original lead id -> [{name,at}] it was reassigned to
+    const [lastReassign,setLastReassign]=useState(null) // summary banner of the latest reassign/mirror
     const [adminObligations,setAdminObligations]=useState({})
     const [selected,setSelected]           =useState(new Set())
     const [assignTo,setAssignTo]           =useState('')
@@ -6131,7 +6133,7 @@ export default function Dashboard({ session }) {
     }
 
     const LEAD_PAGE_SIZE=100
-    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number'
+    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number,previous_agent_name,previous_status,assignment_type,assigned_at'
     const pgQuote=v=>'"'+String(v).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'
     // Applies the All Leads filters to a leads query, matching the old in-browser filter.
     const applyLeadFilters=q=>{
@@ -6399,6 +6401,11 @@ export default function Dashboard({ session }) {
         }
       }
       if(logEntries.length) await supabase.from('activity_log').insert(logEntries)
+      if(logEntries.length||skipped.length){
+        const fromCounts={}
+        logEntries.forEach(e=>{ const k=e.previous_agent_name||'Unassigned'; fromCounts[k]=(fromCounts[k]||0)+1 })
+        setLastReassign({type,toName:agent?.full_name||'agent',count:logEntries.length,skipped:skipped.length,from:Object.entries(fromCounts).sort((a,b)=>b[1]-a[1]),at:new Date(),by:profile?.full_name||'Admin'})
+      }
       return {error:null,obligationsFailed,skipped}
     }
 
@@ -6534,6 +6541,31 @@ export default function Dashboard({ session }) {
     // (an O(users) scan) once or twice per row, on every render, including
     // renders triggered by nothing more than a single checkbox toggle.
     const usersById=useMemo(()=>{ const m={}; users.forEach(u=>{m[u.id]=u}); return m },[users])
+    useEffect(()=>{
+      const mobiles=[...new Set(adminLeads.map(l=>l.mobile).filter(Boolean))]
+      if(!mobiles.length){ setReassignTrail({}); return }
+      let cancelled=false
+      ;(async()=>{
+        try{
+          const{data,error}=await supabase.from('leads').select('id,mobile,assigned_to,previous_agent_name,assigned_at').in('mobile',mobiles).not('previous_agent_name','is',null).eq('assignment_type','transfer')
+          if(error) throw error
+          if(cancelled) return
+          const norm=v=>(v||'').trim().toLowerCase()
+          const byMobile={}
+          ;(data||[]).forEach(c=>{ (byMobile[c.mobile]=byMobile[c.mobile]||[]).push(c) })
+          const trail={}
+          adminLeads.forEach(l=>{
+            const ownerName=norm(usersById[l.assigned_to]?.full_name||l.assigned_to_name)
+            if(!ownerName||!l.mobile) return
+            const outs=(byMobile[l.mobile]||[]).filter(c=>c.id!==l.id&&norm(c.previous_agent_name)===ownerName)
+            if(outs.length) trail[l.id]=outs.sort((a,b)=>new Date(b.assigned_at||0)-new Date(a.assigned_at||0)).map(c=>({name:usersById[c.assigned_to]?.full_name||'Unassigned',at:c.assigned_at}))
+          })
+          setReassignTrail(trail)
+        }catch(e){ console.error('[AdminPanel] reassign trail failed',e) }
+      })()
+      return ()=>{ cancelled=true }
+    },[adminLeads,usersById])
+    const fmtAssignedAt=v=>v?new Date(v).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):''
     const RC={agent:{bg:'#E6F1FB',color:'#185FA5'},team_leader:{bg:'#EEEDFE',color:'#534AB7'},manager:{bg:'#FAEEDA',color:'#854F0B'},admin:{bg:'#FCEBEB',color:'#A32D2D'}}
     const gi=name=>name?name.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2):'?'
     const AB=['#E6F1FB','#EEEDFE','#E1F5EE','#FAEEDA','#F1EFE8']
@@ -6872,6 +6904,16 @@ export default function Dashboard({ session }) {
                   <button onClick={()=>setSelected(new Set())} style={{background:'rgba(255,255,255,0.2)',border:'none',color:'white',borderRadius:6,padding:'5px 10px',cursor:'pointer',fontSize:12}}>Clear</button>
                 </div>
               )}
+              {lastReassign&&(
+                <div style={{background:'#F0FDF4',border:'1px solid #BBF7D0',borderRadius:8,padding:'10px 14px',marginBottom:10,display:'flex',alignItems:'flex-start',gap:12,fontSize:12.5,color:'#166534'}}>
+                  <div style={{flex:1,lineHeight:1.6}}>
+                    <div style={{fontWeight:700}}>{lastReassign.type==='mirror'?'Mirrored':'↩ Reassigned'} {lastReassign.count} lead{lastReassign.count===1?'':'s'} {'→'} <span style={{color:'#14532D'}}>{lastReassign.toName}</span>{lastReassign.skipped?<span style={{color:'#B45309',fontWeight:600}}>{' · '}{lastReassign.skipped} skipped (already with {lastReassign.toName})</span>:null}</div>
+                    {lastReassign.from.length>0&&<div>From: {lastReassign.from.map(([n,c])=><span key={n} style={{display:'inline-block',background:'white',border:'1px solid #BBF7D0',borderRadius:12,padding:'0 8px',marginRight:6,fontWeight:600}}>{n} ({c})</span>)}</div>}
+                    <div style={{fontSize:11,color:'#4D7C0F'}}>By {lastReassign.by}{' · '}{lastReassign.at.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:IST_TZ})}</div>
+                  </div>
+                  <button onClick={()=>setLastReassign(null)} title='Dismiss' style={{background:'none',border:'none',color:'#166534',fontSize:16,cursor:'pointer',lineHeight:1}}>{'×'}</button>
+                </div>
+              )}
               <div className='table-container'>
                 <div style={{padding:'10px 14px',borderBottom:'1px solid #E2E8F0',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
                   <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
@@ -6893,14 +6935,14 @@ export default function Dashboard({ session }) {
                 <div style={{overflowX:'auto'}}>
                   <table style={{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}}><thead><tr>
 <th style={{width:32,padding:'8px 6px',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1}}><input type='checkbox' checked={allLdSel} onChange={()=>{ const next=new Set(selected); allLdSel?filteredLeads.forEach(l=>next.delete(l.id)):filteredLeads.forEach(l=>next.add(l.id)); setSelected(next) }}/></th>
-{[['Name',130],['Mobile',105],['Status',120],['Agent',110],['Loan Amt',90],['Actions',180],['Date',90]].map(([h,w])=><th key={h} style={{width:w,padding:'8px 6px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',whiteSpace:'nowrap',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1,overflow:'hidden'}}>{h}</th>)}
+{[['Name',130],['Mobile',105],['Status',120],['Agent',150],['Loan Amt',90],['Actions',180],['Date',90]].map(([h,w])=><th key={h} style={{width:w,padding:'8px 6px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',whiteSpace:'nowrap',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1,overflow:'hidden'}}>{h}</th>)}
 </tr></thead>
                   <tbody>{filteredLeads.length===0?(<tr><td colSpan={8}><div className='empty-state'><h3>No leads found</h3></div></td></tr>):filteredLeads.map(l=>{ const agent=usersById[l.assigned_to]; const isMirrorRow=l._isMirrorRow||(leadAgentF!=='All'&&l.assigned_to!==leadAgentF&&Array.isArray(l.mirror_agents)&&l.mirror_agents.includes(leadAgentF)); const mirrorAgentId=l._mirrorAgentId||(leadAgentF!=='All'?leadAgentF:null); const displayStatus=isMirrorRow&&mirrorAgentId?((l.mirror_agent_statuses||{})[mirrorAgentId]||l.status):l.status; const ss=apStageStyle(displayStatus); const isDup=dupLeadIds.has(l.id); const rowBg=selected.has(l.id)?'#EFF6FF':isDup?'#FFF7ED':'white'; return(<tr key={l.id+(l._mirrorAgentId||'')} style={{background:rowBg,borderBottom:'1px solid #F1F5F9'}} onMouseEnter={e=>{if(!selected.has(l.id))e.currentTarget.style.background='#F8FAFC'}} onMouseLeave={e=>{if(!selected.has(l.id))e.currentTarget.style.background=rowBg}}>
 <td style={{padding:'8px 6px',verticalAlign:'middle'}}><input type='checkbox' checked={selected.has(l.id)} onChange={()=>{ const n=new Set(selected); n.has(l.id)?n.delete(l.id):n.add(l.id); setSelected(n) }}/></td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',overflow:'hidden'}}><div style={{fontWeight:600,fontSize:12,color:'#1E293B',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={l.full_name||''}>{l.full_name||'—'}</div>{isDup&&<span style={{display:'inline-block',marginTop:2,padding:'1px 5px',borderRadius:8,background:'#FEF3C7',color:'#92400E',fontSize:9,fontWeight:700}}>⚠️ DUP</span>}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>{l.mobile||'—'}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',whiteSpace:'nowrap'}}><span style={{display:'inline-block',background:ss.bg,color:ss.color,padding:'3px 7px',borderRadius:5,fontSize:10.5,fontWeight:600,border:'1px solid '+ss.color+'33',lineHeight:1.3}}>{displayStatus||'New'}</span></td>
-<td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',overflow:'hidden',whiteSpace:'nowrap'}} title={agent?.full_name||''}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{isMirrorRow?(usersById[l._mirrorAgentId||leadAgentF]?.full_name||agent?.full_name):(agent?.full_name||<span style={{color:'#CBD5E1'}}>Unassigned</span>)}</div>{isMirrorRow&&<span style={{display:'inline-block',fontSize:9,background:'#EFF6FF',color:'#1D4ED8',padding:'1px 5px',borderRadius:4,fontWeight:700,marginTop:2}}>MIRROR</span>}</td>
+<td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',overflow:'hidden',whiteSpace:'nowrap'}} title={agent?.full_name||''}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{isMirrorRow?(usersById[l._mirrorAgentId||leadAgentF]?.full_name||agent?.full_name):(agent?.full_name||<span style={{color:'#CBD5E1'}}>Unassigned</span>)}</div>{isMirrorRow&&<span style={{display:'inline-block',fontSize:9,background:'#EFF6FF',color:'#1D4ED8',padding:'1px 5px',borderRadius:4,fontWeight:700,marginTop:2}}>MIRROR</span>}{!isMirrorRow&&l.assignment_type==='transfer'&&l.previous_agent_name&&<div title={'Reassigned from '+l.previous_agent_name+(l.assigned_at?' on '+fmtAssignedAt(l.assigned_at):'')+(l.previous_status?' · their stage: '+l.previous_status:'')} style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'↩ from '}{l.previous_agent_name}</div>}{!isMirrorRow&&reassignTrail[l.id]&&<div title={'Reassigned to: '+reassignTrail[l.id].map(t=>t.name+(t.at?' ('+fmtAssignedAt(t.at)+')':'')).join(', ')} style={{fontSize:9.5,color:'#15803D',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'→ to '}{reassignTrail[l.id][0].name}{reassignTrail[l.id].length>1?' +'+(reassignTrail[l.id].length-1):''}</div>}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#1E293B',fontWeight:500,whiteSpace:'nowrap'}}>{l.loan_amount?'₹'+Number(l.loan_amount).toLocaleString('en-IN'):<span style={{color:'#CBD5E1'}}>—</span>}</td>
 
 
