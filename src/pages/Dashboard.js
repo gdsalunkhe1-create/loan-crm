@@ -27,6 +27,7 @@ import CompanyCategoryChecker from './CompanyCategoryChecker'
 import UnderwritingDesk from './UnderwritingDesk'
 import BankRates from './BankRates'
 import MIS from './MIS'
+import MotorInsurance, { MOTOR_ROLES } from './MotorInsurance'
 import { BirthdayPopup, BirthdayStrip } from './Birthdays'
 import PartnerApplications, { usePartnerBadgeCount, PARTNER_ROLES } from './PartnerApplications'
 import DateInput from '../components/DateInput'
@@ -43,7 +44,7 @@ import {
   IconThumbUp, IconCircleCheck, IconRefresh, IconBell,
   IconX, IconAlertTriangle, IconClockHour4, IconBrandWhatsapp,
   IconDownload, IconSearch, IconMail, IconNotes,
-  IconBolt, IconDeviceFloppy, IconMenu2, IconEye, IconHeadset, IconUsersGroup
+  IconBolt, IconDeviceFloppy, IconMenu2, IconEye, IconHeadset, IconUsersGroup, IconCar
 } from '@tabler/icons-react'
 import { Gauge, FileSearch, Landmark, Calculator, Receipt, ClipboardList, Building2, ShieldCheck, BadgePercent, FileSpreadsheet } from 'lucide-react'
 
@@ -5911,13 +5912,15 @@ export default function Dashboard({ session }) {
   // still-unexpired token whose session no longer exists.
   const handleLogout=async()=>{ await supabase.auth.signOut({ scope: 'local' }) }
   const role=(profile?.role||'').toLowerCase().trim()||'agent'
+  // Motor insurance users live entirely inside the Motor Insurance section (no loan data/popups)
+  const isMotorUser=MOTOR_ROLES.includes(role)
   // New partner applications + customer enquiries (badge on the Partners nav item).
   const partnerBadge=usePartnerBadgeCount(!!profile&&PARTNER_ROLES.includes(role),profile?.org_id)
 
   const getIcon=name=>{
     const p={size:18,strokeWidth:1.6}
     const m={dashboard:<IconLayoutDashboard {...p}/>,users:<IconUsers {...p}/>,'phone-call':<IconPhoneCall {...p}/>,checkbox:<IconCheckbox {...p}/>,'chart-bar':<IconChartBar {...p}/>,settings:<IconSettings {...p}/>,adjustments:<IconAdjustments {...p}/>,campaigns:<IconBuildingStore {...p}/>,headset:<IconHeadset {...p}/>,
-      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>,mis:<FileSpreadsheet {...p}/>,partners:<IconUsersGroup {...p}/>}
+      gauge:<Gauge {...p}/>,'file-search':<FileSearch {...p}/>,landmark:<Landmark {...p}/>,calculator:<Calculator {...p}/>,receipt:<Receipt {...p}/>,'clipboard-list':<ClipboardList {...p}/>,building:<Building2 {...p}/>,'shield-check':<ShieldCheck {...p}/>,'bank-rates':<BadgePercent {...p}/>,mis:<FileSpreadsheet {...p}/>,car:<IconCar {...p}/>,partners:<IconUsersGroup {...p}/>}
     return m[name]||<IconSettings {...p}/>
   }
 
@@ -5927,6 +5930,7 @@ export default function Dashboard({ session }) {
       {id:'dashboard', label:'Manager Panel',      icon:'dashboard',  roles:['manager']},
       {id:'dashboard', label:'Team Leader Panel',  icon:'dashboard',  roles:['team_leader']},
       {id:'dashboard', label:'Admin Dashboard',    icon:'dashboard',  roles:['admin']},
+      {id:'dashboard', label:'Motor Insurance',    icon:'car',        roles:MOTOR_ROLES},
       {id:'leads',     label:'Leads',              icon:'users',      roles:['agent','team_leader','manager','admin']},
       {id:'campaigns', label:'Campaigns',          icon:'campaigns',  roles:['agent','team_leader','manager','admin']},
       {id:'calls',     label:'Call Logs',          icon:'phone-call', roles:['agent','team_leader','manager','admin']},
@@ -5934,6 +5938,7 @@ export default function Dashboard({ session }) {
       {id:'mis',       label:'MIS',                icon:'mis',        roles:['agent','team_leader','manager','admin']},
       {id:'partners',  label:'Partners',           icon:'partners',   roles:PARTNER_ROLES, badge:partnerBadge},
     ]},
+    {section:'MOTOR INSURANCE',items:[{id:'motor',label:'Motor Insurance',icon:'car',roles:['admin']}]},
     {section:'REPORTS',items:[{id:'reports',label:'Reports',icon:'chart-bar',roles:['team_leader','manager','admin']}]},
     {section:'TOOLS',items:[
       {id:'cibil',             label:'CIBIL.com Analyzer',     icon:'gauge',          group:'Credit Analysis',   roles:['agent','team_leader','manager','admin']},
@@ -6654,7 +6659,7 @@ export default function Dashboard({ session }) {
                         {[{l:'Full Name *',k:'full_name',t:'text'},{l:'Email *',k:'email',t:'email'},{l:'Mobile',k:'mobile',t:'text'},{l:'Department',k:'department',t:'text'}].map(f=>(
                           <div key={f.k}><label className="form-label">{f.l}</label><input type={f.t} className="form-input" value={userForm[f.k]} onChange={e=>setUserForm({...userForm,[f.k]:e.target.value})} required={f.l.includes('*')} placeholder={f.l.replace(' *','')}/></div>
                         ))}
-                        <div><label className="form-label">Role</label><select className="form-input" value={userForm.role} onChange={e=>setUserForm({...userForm,role:e.target.value})}>{['agent','team_leader','manager','admin'].map(r=><option key={r} value={r}>{r.replace('_',' ').toUpperCase()}</option>)}</select></div>
+                        <div><label className="form-label">Role</label><select className="form-input" value={userForm.role} onChange={e=>setUserForm({...userForm,role:e.target.value})}>{['agent','team_leader','manager','admin','motor_manager','motor_agent'].map(r=><option key={r} value={r}>{r.replace('_',' ').toUpperCase()}</option>)}</select></div>
                         {userForm.role==='agent'&&teamLeaders.length>0&&(<div><label className="form-label">Team Leader</label><select className="form-input" value={userForm.team_leader_id} onChange={e=>setUserForm({...userForm,team_leader_id:e.target.value})}><option value="">Select TL</option>{teamLeaders.map(tl=><option key={tl.id} value={tl.id}>{tl.full_name}</option>)}</select></div>)}
                         {(userForm.role==='agent'||userForm.role==='team_leader')&&managers.length>0&&(<div><label className="form-label">Manager</label><select className="form-input" value={userForm.manager_id} onChange={e=>setUserForm({...userForm,manager_id:e.target.value})}><option value="">Select Manager</option>{managers.map(m=><option key={m.id} value={m.id}>{m.full_name}</option>)}</select></div>)}
                       </div>
@@ -6671,7 +6676,7 @@ export default function Dashboard({ session }) {
                 </div>
                 <select className="form-input" style={{width:'auto',fontSize:13}} value={roleFilter} onChange={e=>setRoleFilter(e.target.value)}>
                   <option value="all">All Roles</option>
-                  {['agent','team_leader','manager','admin'].map(r=><option key={r} value={r}>{r.replace('_',' ').toUpperCase()}</option>)}
+                  {['agent','team_leader','manager','admin','motor_manager','motor_agent'].map(r=><option key={r} value={r}>{r.replace('_',' ').toUpperCase()}</option>)}
                 </select>
               </div>
               <div className="table-container">
@@ -8305,7 +8310,7 @@ export default function Dashboard({ session }) {
           <div className='user-avatar' style={{background:'#185FA5',width:32,height:32,fontSize:12}}>{(profile?.full_name||'U')[0].toUpperCase()}</div>
         </div>
 
-        {orgBlast&&(
+        {orgBlast&&!isMotorUser&&(
           <>
             <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.6)',zIndex:900}} onClick={()=>setOrgBlast(null)}/>
             <div style={{position:'fixed',top:'50%',left:'50%',transform:'translate(-50%,-50%)',background:'white',borderRadius:18,boxShadow:'0 24px 60px rgba(0,0,0,0.3)',zIndex:901,width:isMobile?'92%':420,overflow:'hidden',textAlign:'center'}}>
@@ -8334,8 +8339,9 @@ export default function Dashboard({ session }) {
           </>
         )}
 
-        {profile?.id&&<ErrorBoundary><BirthdayPopup userId={profile.id} userName={profile.full_name}/></ErrorBoundary>}
-        {activePage==='dashboard'&&profile?.id&&<ErrorBoundary><BirthdayStrip userId={profile.id} userName={profile.full_name} role={role}/></ErrorBoundary>}
+        {profile?.id&&!isMotorUser&&<ErrorBoundary><BirthdayPopup userId={profile.id} userName={profile.full_name}/></ErrorBoundary>}
+        {((activePage==='motor'&&role==='admin')||(activePage==='dashboard'&&isMotorUser))&&profile?.id&&<ErrorBoundary><MotorInsurance role={role} userId={profile.id} orgId={profile.org_id} userName={profile.full_name}/></ErrorBoundary>}
+        {activePage==='dashboard'&&!isMotorUser&&profile?.id&&<ErrorBoundary><BirthdayStrip userId={profile.id} userName={profile.full_name} role={role}/></ErrorBoundary>}
         {activePage==='dashboard'&&role==='admin'       &&<ErrorBoundary><AdminDashboardHome userId={profile?.id}/></ErrorBoundary>}
         {activePage==='admin'    &&role==='admin'       &&<ErrorBoundary><AdminPanel/></ErrorBoundary>}
         {activePage==='wa-templates' && role==='admin' && <ErrorBoundary><WATemplateEditor/></ErrorBoundary>}
