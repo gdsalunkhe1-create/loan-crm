@@ -165,6 +165,25 @@ const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); re
 const startOfMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) }
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out }
 
+// Registration date + vehicle age ("3 yrs 2 mths old")
+function vehicleAge(regDate, today = new Date()) {
+  if (!regDate) return ''
+  const [y, m, d] = regDate.split('-').map(Number)
+  let months = (today.getFullYear() - y) * 12 + (today.getMonth() + 1 - m) - (today.getDate() < d ? 1 : 0)
+  if (months < 0) return ''
+  const yrs = Math.floor(months / 12), mo = months % 12
+  if (!yrs) return `${mo} mth${mo === 1 ? '' : 's'} old`
+  return `${yrs} yr${yrs === 1 ? '' : 's'}${mo ? ` ${mo} mth${mo === 1 ? '' : 's'}` : ''} old`
+}
+function RegDateCell({ regDate }) {
+  if (!regDate) return <span style={{ color: '#94A3B8' }}>—</span>
+  return (
+    <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
+      <span style={{ fontWeight: 600, color: '#0f172a' }}>{fmtYmd(regDate)}</span>
+      <span style={{ fontSize: 11, color: '#64748B' }}>{vehicleAge(regDate)}</span>
+    </span>
+  )
+}
 function RenewalBadge({ regDate }) {
   const r = nextRenewal(regDate)
   if (!r) return <span style={{ color: '#94A3B8' }}>—</span>
@@ -634,6 +653,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                       <div style={{ fontWeight: 700, fontSize: 14.5, color: '#0f172a' }}>{r.owner_name || '—'}</div>
                       <div style={{ fontSize: 12.5, color: '#475569' }}>{r.mobile} · {r.reg_no || 'No reg no'}</div>
                       <div style={{ fontSize: 12, color: '#64748B' }}>{[r.make, r.model].filter(Boolean).join(' ')}</div>
+                      {r.reg_date && <div style={{ fontSize: 12, color: '#64748B' }}>Reg: {fmtYmd(r.reg_date)} · {vehicleAge(r.reg_date)}</div>}
                     </div>
                   </div>
                   {r.mobile && <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}><a href={waLink(r.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" style={{ ...BTN_WA, width: 40, height: 40 }}><IconBrandWhatsapp size={19} stroke={1.8} /></a><button onClick={() => call(r)} title="Call" style={{ ...BTN_CALL, width: 40, height: 40, padding: 0 }}><IconPhone size={19} stroke={1.8} /></button></div>}
@@ -657,7 +677,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
           <table>
             <thead><tr>
               {isManager && <th style={{ width: 30 }}><input type="checkbox" checked={allOnPage} onChange={togglePage} /></th>}
-              <th>Owner</th><th>Mobile</th><th>Vehicle</th><th>Reg No</th><th>Renewal Due</th><th>Stage</th><th>Last Disposition</th><th>Follow-up</th>
+              <th>Owner</th><th>Mobile</th><th>Vehicle</th><th>Reg No</th><th>Reg Date</th><th>Renewal Due</th><th>Stage</th><th>Last Disposition</th><th>Follow-up</th>
               {isManager && <th>Agent</th>}
               <th style={{ textAlign: 'right' }}>Actions</th>
             </tr></thead>
@@ -669,8 +689,9 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                     {isManager && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
                     <td style={{ fontWeight: 600, cursor: 'pointer', color: '#0f172a' }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}{isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name}</div>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.mobile || '—'}</td>
-                    <td>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ maxWidth: 260 }}>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
+                    <td><RegDateCell regDate={r.reg_date} /></td>
                     <td><RenewalBadge regDate={r.reg_date} /></td>
                     <td><StageSelect lead={r} toast={toast} /></td>
                     <td style={{ fontSize: 12.5, color: '#475569' }}>{r.last_disposition || '—'}{r.last_called_at && <div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtDT(r.last_called_at)}</div>}</td>
