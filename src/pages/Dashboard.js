@@ -6735,7 +6735,7 @@ export default function Dashboard({ session }) {
                                 </div>
                               </div>
                             </td>
-                            <td><select value={user.role} onChange={e=>updateUserRole(user.id,e.target.value)} style={{background:rc.bg,color:rc.color,border:'none',padding:'4px 10px',borderRadius:20,fontSize:11,fontWeight:600,cursor:'pointer',outline:'none'}}>{['agent','team_leader','manager','admin'].map(r=><option key={r} value={r} style={{background:'white',color:'black'}}>{r.replace('_',' ').toUpperCase()}</option>)}</select></td>
+                            <td><select value={user.role} onChange={e=>updateUserRole(user.id,e.target.value)} style={{background:rc.bg,color:rc.color,border:'none',padding:'4px 10px',borderRadius:20,fontSize:11,fontWeight:600,cursor:'pointer',outline:'none'}}>{['agent','team_leader','manager','admin','motor_manager','motor_agent'].map(r=><option key={r} value={r} style={{background:'white',color:'black'}}>{r.replace('_',' ').toUpperCase()}</option>)}</select></td>
                             <td style={{fontSize:12,color:'#4A5568'}}>{user.mobile||'—'}</td>
                             <td><select value={user.team_leader_id||''} onChange={e=>assignTeamLeader(user.id,e.target.value)} style={{padding:'4px 8px',border:'1px solid #E2E8F0',borderRadius:6,fontSize:12,background:'white',color:'#4A5568',outline:'none'}}><option value="">No TL</option>{teamLeaders.map(tl=><option key={tl.id} value={tl.id}>{tl.full_name}</option>)}</select></td>
                             <td><span style={{display:'inline-flex',alignItems:'center',gap:5,fontSize:12,fontWeight:500,color:user.status==='active'?'#0F6E56':'#718096'}}><span style={{width:6,height:6,borderRadius:'50%',background:user.status==='active'?'#1D9E75':'#A0AEC0'}}></span>{user.status==='active'?'Active':'Inactive'}</span></td>
@@ -8261,7 +8261,7 @@ export default function Dashboard({ session }) {
       <aside className={'sidebar'+(isMobile?(sidebarOpen?' open':''):'')}>
         <div className='sidebar-logo'>
           <div className='sidebar-logo-icon'><IconBolt size={16} color='white' strokeWidth={2}/></div>
-          <div className='sidebar-logo-text'><h2>{crmName}</h2><p>{crmTagline}</p></div>
+          <div className='sidebar-logo-text'><h2>{crmName}</h2><p>{isMotorUser?'Motor Insurance':crmTagline}</p></div>
         </div>
         <nav className='sidebar-nav'>
           <style>{`
@@ -8271,7 +8271,7 @@ export default function Dashboard({ session }) {
             .nav-tools .nav-item.active::before { display: none; }
             .nav-tools .nav-group-label { font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.6px; color: rgba(255,255,255,0.75); opacity: 0.6; padding: 8px 20px 3px; }
           `}</style>
-          {navSections.map((section,si)=>(
+          {navSections.filter(section=>section.items.some(item=>item.roles.includes(role))).map((section,si)=>(
             <div key={si} className={section.section==='TOOLS'?'nav-tools':undefined}>
               <div className='nav-section-label'>{section.section}</div>
               {section.items.filter(item=>item.roles.includes(role)).map((item,ii,visible)=>(

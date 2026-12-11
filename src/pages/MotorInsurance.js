@@ -13,26 +13,50 @@ import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
 import { exportToExcel } from '../utils/spreadsheet'
 import { openTelDialer } from '../utils/clickToCall'
+import DateInput from '../components/DateInput'
+import TimeInput from '../components/TimeInput'
+import { istToday, scheduleDueDate, callbackTimeProblem, defaultCallbackSlot, CALLBACK_TIME_MESSAGES } from '../utils/callbackTime'
 
 export const MOTOR_ROLES = ['motor_manager', 'motor_agent']
 const MOTOR_ADMIN_ROLES = ['admin', 'motor_manager']
 
-const STATUSES = ['New', 'Interested', 'Quote Sent', 'Callback', 'Converted', 'Not Interested', 'Already Renewed', 'Not Reachable', 'Wrong Number', 'Sold Vehicle']
-const DISPOSITIONS = [
-  { label: 'Interested', status: 'Interested', color: '#2563EB' },
-  { label: 'Quote Sent', status: 'Quote Sent', color: '#7C3AED' },
-  { label: 'Callback', status: 'Callback', color: '#D97706' },
-  { label: 'Converted', status: 'Converted', color: '#16A34A' },
-  { label: 'Not Interested', status: 'Not Interested', color: '#64748B' },
-  { label: 'Already Renewed', status: 'Already Renewed', color: '#0891B2' },
-  { label: 'Busy', status: 'Not Reachable', color: '#94A3B8' },
-  { label: 'Switched Off', status: 'Not Reachable', color: '#94A3B8' },
-  { label: 'Not Reachable', status: 'Not Reachable', color: '#94A3B8' },
-  { label: 'Wrong Number', status: 'Wrong Number', color: '#DC2626' },
-  { label: 'Sold Vehicle', status: 'Sold Vehicle', color: '#B45309' },
-]
-const STATUS_COLOR = Object.fromEntries(DISPOSITIONS.map(d => [d.status, d.color]))
-STATUS_COLOR.New = '#185FA5'
+// Same pattern as the loan CRM: Disposition = what happened on this call,
+// Lead Stage = where the lead stands. Picking a disposition auto-syncs the stage
+// unless the lead is already in a protected (advanced) stage.
+const CALL_DISPOSITIONS = ['Ringing', 'Busy', 'Call Cut', 'Switched Off', 'Voice Mail', 'Not Required Hup', 'Not Required Polite', 'Wrong Number/ Invalid Number', 'Already Renewed', 'Sold Vehicle', 'Interested', 'Quote Sent', 'Lead', 'Callback', 'Converted']
+const STAGE_OPTIONS = ['New', 'Interested', 'Callback', 'Lead', 'Quote Sent', 'Payment Pending', 'Converted', 'Not Interested', 'Already Renewed', 'Sold Vehicle', 'Ringing', 'Busy', 'Call Cut', 'Switched Off', 'Voice Mail', 'Not Required Hup', 'Not Required Polite', 'Wrong Number/ Invalid Number', 'DND']
+const STATUSES = STAGE_OPTIONS
+const PROTECTED_STAGES = ['Callback', 'Lead', 'Interested', 'Quote Sent', 'Payment Pending', 'Converted']
+const SCHEDULE_DISPOSITIONS = ['Callback', 'Lead', 'Interested', 'Quote Sent']   // show the date/time picker
+const REQUIRED_SCHEDULE = ['Callback', 'Lead']                                   // date/time is mandatory
+const QUOTE_DISPOSITIONS = ['Interested', 'Quote Sent', 'Lead', 'Converted']
+const CLOSED_STAGES = ['Converted', 'Already Renewed', 'Sold Vehicle', 'Wrong Number/ Invalid Number', 'Not Interested', 'DND', 'Not Required Polite', 'Not Required Hup']
+const inList = arr => '(' + arr.map(x => '"' + x + '"').join(',') + ')'
+// Keep any legacy/unknown saved status selectable, so a <select> never silently falls back to the first option
+const stageOptionsFor = cur => (cur && !STAGE_OPTIONS.includes(cur) ? [cur, ...STAGE_OPTIONS] : STAGE_OPTIONS)
+const STATUS_STYLE = {
+  'New': { bg: '#E6F1FB', color: '#0C447C' },
+  'Interested': { bg: '#FAEEDA', color: '#633806' },
+  'Callback': { bg: '#F1EFE8', color: '#444441' },
+  'Lead': { bg: '#FEF3C7', color: '#92400E' },
+  'Quote Sent': { bg: '#EDE9FE', color: '#5B21B6' },
+  'Payment Pending': { bg: '#FFEDD5', color: '#9A3412' },
+  'Converted': { bg: '#D1FAE5', color: '#065F46' },
+  'Already Renewed': { bg: '#CFFAFE', color: '#155E75' },
+  'Not Interested': { bg: '#FCEBEB', color: '#791F1F' },
+  'DND': { bg: '#FCEBEB', color: '#791F1F' },
+  'Wrong Number/ Invalid Number': { bg: '#FCEBEB', color: '#991B1B' },
+  'Sold Vehicle': { bg: '#FEF3C7', color: '#78350F' },
+}
+const styleOf = st => STATUS_STYLE[st] || { bg: '#F3F4F6', color: '#4B5563' }
+const LBL = { display: 'block', fontSize: 11, fontWeight: 600, color: '#6B7280', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.04em' }
+const FIELD = { width: '100%', padding: '9px 10px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, background: 'white', color: '#111827', outline: 'none', boxSizing: 'border-box' }
+const BAR = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', borderRadius: 12, background: 'white', border: '1px solid #e5e7eb', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: 12 }
+function useIsMobile() {
+  const [m, setM] = useState(typeof window !== 'undefined' && window.innerWidth < 768)
+  useEffect(() => { const h = () => setM(window.innerWidth < 768); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h) }, [])
+  return m
+}
 
 // ── Field mapping for uploads ──────────────────────────────────────────────
 const FIELDS = [
@@ -148,8 +172,27 @@ function RenewalBadge({ regDate }) {
   )
 }
 function StatusPill({ s }) {
-  const c = STATUS_COLOR[s] || '#64748B'
-  return <span style={{ fontSize: 11.5, fontWeight: 600, color: c, background: c + '18', borderRadius: 10, padding: '2px 9px', whiteSpace: 'nowrap' }}>{s || 'New'}</span>
+  const st = styleOf(s || 'New')
+  return <span style={{ fontSize: 11.5, fontWeight: 700, color: st.color, background: st.bg, borderRadius: 20, padding: '3px 10px', whiteSpace: 'nowrap' }}>{s || 'New'}</span>
+}
+// Inline stage dropdown (same as the loan leads list)
+function StageSelect({ lead, onSaved, toast }) {
+  const [val, setVal] = useState(lead.status || 'New')
+  useEffect(() => { setVal(lead.status || 'New') }, [lead.status])
+  const st = styleOf(val)
+  const change = async e => {
+    const v = e.target.value, prev = val
+    setVal(v)
+    const { error } = await supabase.from('motor_leads').update({ status: v }).eq('id', lead.id)
+    if (error) { setVal(prev); toast('Stage update failed: ' + error.message, 'error'); return }
+    toast('Stage → ' + v); onSaved && onSaved()
+  }
+  return (
+    <select value={val} onChange={change} onClick={e => e.stopPropagation()}
+      style={{ background: st.bg, color: st.color, border: 'none', padding: '4px 8px', borderRadius: 20, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', outline: 'none', maxWidth: 170 }}>
+      {stageOptionsFor(val).map(o => <option key={o} value={o} style={{ background: 'white', color: '#111827' }}>{o}</option>)}
+    </select>
+  )
 }
 function Toast({ toast }) {
   if (!toast) return null
@@ -209,9 +252,47 @@ export default function MotorInsurance({ role, userId, orgId, userName }) {
         {tab === 'upload' && <Upload activeAgents={activeAgents} orgId={orgId} toast={toast} onDone={() => setTab('leads')} />}
         {tab === 'team' && <Team role={role} orgId={orgId} agents={agents} refresh={fetchAgents} toast={toast} />}
         {tab === 'my' && <LeadsTable isManager={false} userId={userId} agents={[]} activeAgents={[]} preset={{ view: 'followups' }} toast={toast} />}
-        {tab === 'mycalls' && <MyCalls userId={userId} />}
+        {tab === 'mycalls' && <MyCalls userId={userId} toast={toast} />}
       </div>
       <Toast toast={toastState} />
+    </div>
+  )
+}
+
+// ═══ Call report download (date range) ══════════════════════════════════════
+function CallReport({ agentId, toast }) {
+  const [from, setFrom] = useState(istToday())
+  const [to, setTo] = useState(istToday())
+  const [busy, setBusy] = useState(false)
+  const download = async () => {
+    if (!from || !to || from > to) { toast('Pick a valid date range', 'error'); return }
+    setBusy(true)
+    try {
+      const fromISO = scheduleDueDate(from, '00:00'), toISO = new Date(new Date(scheduleDueDate(to, '23:59')).getTime() + 59999).toISOString()
+      let all = [], off = 0
+      while (true) {
+        let q = supabase.from('motor_calls').select('created_at,disposition,notes,follow_up_at,agent:agent_id(full_name),lead:motor_lead_id(owner_name,mobile,reg_no,make,model,status,insurer,quoted_premium,final_premium,policy_no)')
+          .gte('created_at', fromISO).lte('created_at', toISO).order('created_at').range(off, off + 999)
+        if (agentId) q = q.eq('agent_id', agentId)
+        const { data, error } = await q
+        if (error) throw error
+        all = all.concat(data || [])
+        if (!data || data.length < 1000) break
+        off += 1000
+      }
+      const head = ['Call Time', 'Agent', 'Owner Name', 'Mobile', 'Reg No', 'Vehicle', 'Disposition', 'Notes', 'Follow-up', 'Current Stage', 'Insurer', 'Quoted Premium', 'Final Premium', 'Policy No']
+      exportToExcel(`motor_calls_${from}_to_${to}`, [head, ...all.map(c => [fmtDT(c.created_at), c.agent?.full_name, c.lead?.owner_name, c.lead?.mobile, c.lead?.reg_no, [c.lead?.make, c.lead?.model].filter(Boolean).join(' '), c.disposition, c.notes, c.follow_up_at ? fmtDT(c.follow_up_at) : '', c.lead?.status, c.lead?.insurer, c.lead?.quoted_premium, c.lead?.final_premium, c.lead?.policy_no])], 'Calls')
+      toast(`Downloaded ${all.length} calls`)
+    } catch (e) { toast('Download failed: ' + e.message, 'error') }
+    setBusy(false)
+  }
+  const dateStyle = { padding: '8px 10px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, outline: 'none', boxSizing: 'border-box', color: '#111827', width: 150 }
+  return (
+    <div style={BAR}>
+      <b style={{ fontSize: 13.5 }}>📥 Call Report</b>
+      <span style={{ fontSize: 12, color: '#64748B' }}>From</span><DateInput value={from} onChange={e => setFrom(e.target.value)} style={dateStyle} />
+      <span style={{ fontSize: 12, color: '#64748B' }}>To</span><DateInput value={to} onChange={e => setTo(e.target.value)} style={dateStyle} />
+      <button className="btn btn-outline btn-sm" disabled={busy} onClick={download}>{busy ? 'Preparing…' : '⬇ Download Excel'}</button>
     </div>
   )
 }
@@ -230,7 +311,7 @@ function Overview({ agents, goLeads, toast }) {
     try {
       const [total, unassigned, fresh, due, converted, callsToday] = await Promise.all([
         cnt(base()), cnt(base().is('assigned_to', null)), cnt(base().eq('status', 'New')),
-        cnt(due30.not('status', 'in', '("Converted","Already Renewed","Sold Vehicle","Wrong Number")')),
+        cnt(due30.not('status', 'in', inList(CLOSED_STAGES))),
         cnt(base().eq('status', 'Converted').gte('updated_at', mStart.toISOString())),
         cnt(supabase.from('motor_calls').select('id', { count: 'exact', head: true }).gte('created_at', t.toISOString())),
       ])
@@ -253,7 +334,7 @@ function Overview({ agents, goLeads, toast }) {
           ...a, assigned: assigned[i],
           today: mine.filter(c => c.created_at >= tISO).length,
           month: mine.length,
-          hot: mine.filter(c => c.disposition === 'Interested' || c.disposition === 'Quote Sent').length,
+          hot: mine.filter(c => ['Interested', 'Quote Sent', 'Lead'].includes(c.disposition)).length,
           converted: mine.filter(c => c.disposition === 'Converted').length,
         }
       }).sort((x, y) => y.today - x.today))
@@ -271,6 +352,7 @@ function Overview({ agents, goLeads, toast }) {
         <Stat label="Converted (Month)" value={s.converted} color="#16A34A" onClick={() => goLeads({ status: 'Converted' })} />
         <Stat label="Calls Today" value={s.callsToday} color="#0891B2" />
       </div>
+      <CallReport toast={toast} />
       <div className="card">
         <div className="card-header"><h3>Team Performance — This Month</h3><button className="btn btn-ghost btn-sm" onClick={load}>↻ Refresh</button></div>
         <div className="table-container" style={{ border: 'none' }}>
@@ -325,7 +407,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
   const applyFilters = useCallback((q) => {
     const f = effective
     if (f.status) q = q.eq('status', f.status)
-    if (f.openOnly) q = q.not('status', 'in', '("Converted","Already Renewed","Sold Vehicle","Wrong Number","Not Interested")')
+    if (f.openOnly) q = q.not('status', 'in', inList(CLOSED_STAGES))
     if (isManager && f.agent === 'none') q = q.is('assigned_to', null)
     else if (isManager && f.agent) q = q.eq('assigned_to', f.agent)
     if (!isManager) q = q.eq('assigned_to', userId)
@@ -431,10 +513,15 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
   }
   const exportXlsx = async () => {
     try {
+      toast('Preparing Excel…')
       const all = await fetchAllMatching()
-      const head = ['Reg No', 'Reg Date', 'Renewal Due', 'Owner Name', 'Mobile', 'Address', 'Make', 'Model', 'Variant', 'Fuel', 'Seats', 'Sale Amount', 'Engine No', 'Chassis No', 'Status', 'Last Disposition', 'Follow-up', 'Insurer', 'Quoted Premium', 'Final Premium', 'Policy No', 'Assigned To', 'Batch', 'Notes']
-      exportToExcel('motor_leads_' + ymd(new Date()), [head, ...all.map(r => [r.reg_no, r.reg_date, r.reg_date ? ymd(nextRenewal(r.reg_date)) : '', r.owner_name, r.mobile, r.address, r.make, r.model, r.variant, r.fuel_type, r.seats, r.sale_amount, r.engine_no, r.chassis_no, r.status, r.last_disposition, r.follow_up_at ? fmtDT(r.follow_up_at) : '', r.insurer, r.quoted_premium, r.final_premium, r.policy_no, r.assigned_to_name, r.batch_name, r.notes])], 'Motor Leads')
-      toast(`Exported ${all.length} leads`)
+      const head = ['Owner Name', 'Mobile', 'Reg No', 'Reg Date', 'Renewal Due', 'Days to Renewal', 'Make', 'Model', 'Variant', 'Fuel', 'Seats', 'Sale Amount', 'Address', 'Engine No', 'Chassis No', 'Stage', 'Last Disposition', 'Last Called', 'Follow-up', 'Insurer', 'Quoted Premium', 'Final Premium', 'Policy No', 'Assigned To', 'Upload', 'Notes']
+      const body = all.map(r => {
+        const rn = nextRenewal(r.reg_date)
+        return [r.owner_name, r.mobile, r.reg_no, r.reg_date ? fmtYmd(r.reg_date) : '', rn ? fmtD(rn) : '', rn ? daysUntil(rn) : '', r.make, r.model, r.variant, r.fuel_type, r.seats, r.sale_amount, r.address, r.engine_no, r.chassis_no, r.status, r.last_disposition, r.last_called_at ? fmtDT(r.last_called_at) : '', r.follow_up_at ? fmtDT(r.follow_up_at) : '', r.insurer, r.quoted_premium, r.final_premium, r.policy_no, r.assigned_to_name, r.batch_name, r.notes]
+      })
+      exportToExcel((isManager ? 'motor_leads_' : 'my_motor_leads_') + ymd(new Date()), [head, ...body], 'Motor Leads')
+      toast(`Downloaded ${all.length} leads`)
     } catch (e) { toast('Export error: ' + e.message, 'error') }
   }
   const call = (lead) => {
@@ -444,41 +531,64 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
 
   const pages = Math.max(1, Math.ceil(total / pageSize))
 
+  // Agent tab counts (follow-ups due today/overdue, renewals ≤30 days, not called)
+  const [counts, setCounts] = useState({})
+  useEffect(() => {
+    if (isManager) return
+    const base = () => supabase.from('motor_leads').select('id', { count: 'exact', head: true }).eq('assigned_to', userId)
+    const t = startOfToday(), T = mmdd(t), E = mmdd(new Date(t.getTime() + 30 * 86400000))
+    const due = base().not('status', 'in', inList(CLOSED_STAGES))
+    Promise.all([
+      base().not('follow_up_at', 'is', null).lte('follow_up_at', endOfToday().toISOString()),
+      E >= T ? due.gte('reg_mmdd', T).lte('reg_mmdd', E) : due.or(`reg_mmdd.gte.${T},reg_mmdd.lte.${E}`),
+      base().eq('status', 'New'),
+      base(),
+    ]).then(r => setCounts({ followups: r[0].count, due: r[1].count, new: r[2].count, all: r[3].count }))
+  }, [isManager, userId, rows])
+
+  const isMobile = useIsMobile()
+  const now = new Date()
+  const fieldStyle = { ...FIELD, width: 'auto', padding: '8px 10px' }
+
   return (
     <div>
       {!isManager && (
-        <div className="tabs-pill" style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
-          {[['followups', '⏰ Follow-ups Due'], ['due', '📅 Renewal ≤ 30 days'], ['new', '🆕 Not Called'], ['all', 'All My Leads']].map(([k, l]) => (
-            <button key={k} className={'btn btn-sm ' + (view === k ? 'btn-primary' : 'btn-outline')} onClick={() => setView(k)}>{l}</button>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          {[['followups', '⏰ Follow-ups Due'], ['due', '📅 Renewal ≤ 30 days'], ['new', '🆕 Not Called'], ['all', '📋 All My Leads']].map(([k, l]) => (
+            <button key={k} onClick={() => setView(k)}
+              style={{ padding: '8px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: view === k ? '1.5px solid #185FA5' : '1.5px solid #E2E8F0', background: view === k ? '#185FA5' : 'white', color: view === k ? 'white' : '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
+              {l}
+              {counts[k] != null && <span style={{ background: view === k ? 'rgba(255,255,255,0.25)' : (k === 'followups' && counts[k] > 0 ? '#FEE2E2' : '#F1F5F9'), color: view === k ? 'white' : (k === 'followups' && counts[k] > 0 ? '#B91C1C' : '#475569'), borderRadius: 10, padding: '0 7px', fontSize: 11.5 }}>{counts[k]}</span>}
+            </button>
           ))}
         </div>
       )}
-      <div className="filter-bar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
-        <input className="form-input" style={{ maxWidth: 240 }} placeholder="Search name / mobile / reg no" value={search} onChange={e => setSearch(e.target.value)} />
+      <div style={BAR}>
+        <input style={{ ...fieldStyle, flex: '1 1 200px', maxWidth: 260 }} placeholder="🔍 Search name / mobile / reg no" value={search} onChange={e => setSearch(e.target.value)} />
         {(isManager || view === 'all') && (
-          <select className="form-input" style={{ maxWidth: 170 }} value={status} onChange={e => setStatus(e.target.value)}>
-            <option value="">All Statuses</option>{STATUSES.map(s => <option key={s}>{s}</option>)}
+          <select style={fieldStyle} value={status} onChange={e => setStatus(e.target.value)}>
+            <option value="">All Stages</option>{STATUSES.map(s => <option key={s}>{s}</option>)}
           </select>
         )}
         {(isManager || view === 'all') && (
-          <select className="form-input" style={{ maxWidth: 190 }} value={win} onChange={e => setWin(e.target.value)}>
+          <select style={fieldStyle} value={win} onChange={e => setWin(e.target.value)}>
             <option value="">Any Renewal Date</option>
             {['7', '15', '30', '45', '60', '90'].map(d => <option key={d} value={d}>Renewal in {d} days</option>)}
           </select>
         )}
         {isManager && (
           <>
-            <select className="form-input" style={{ maxWidth: 180 }} value={agent} onChange={e => setAgent(e.target.value)}>
+            <select style={fieldStyle} value={agent} onChange={e => setAgent(e.target.value)}>
               <option value="">All Agents</option><option value="none">— Unassigned —</option>
               {agents.map(a => <option key={a.id} value={a.id}>{a.full_name}{a.status === 'inactive' ? ' (inactive)' : ''}</option>)}
             </select>
-            <select className="form-input" style={{ maxWidth: 200 }} value={batch} onChange={e => setBatch(e.target.value)}>
+            <select style={fieldStyle} value={batch} onChange={e => setBatch(e.target.value)}>
               <option value="">All Uploads</option>{batches.map(b => <option key={b}>{b}</option>)}
             </select>
           </>
         )}
-        <button className="btn btn-ghost btn-sm" onClick={load}>↻</button>
-        {isManager && <button className="btn btn-outline btn-sm" onClick={exportXlsx}>⬇ Export</button>}
+        <button className="btn btn-ghost btn-sm" onClick={load} title="Refresh">↻</button>
+        <button className="btn btn-outline btn-sm" onClick={exportXlsx}>⬇ Download Excel</button>
         {isManager && <button className="btn btn-primary btn-sm" onClick={() => setShowDistribute(true)}>⇄ Distribute Unassigned</button>}
         <span style={{ marginLeft: 'auto', fontSize: 13, color: '#64748B' }}>{loading ? 'Loading…' : `${total.toLocaleString('en-IN')} leads`}</span>
       </div>
@@ -495,41 +605,80 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
         </div>
       )}
 
-      <div className="table-container" style={{ overflowX: 'auto' }}>
-        <table>
-          <thead><tr>
-            {isManager && <th style={{ width: 30 }}><input type="checkbox" checked={allOnPage} onChange={togglePage} /></th>}
-            <th>Owner</th><th>Mobile</th><th>Vehicle</th><th>Reg No</th><th>Renewal Due</th><th>Status</th><th>Follow-up</th>
-            {isManager && <th>Agent</th>}
-            <th></th>
-          </tr></thead>
-          <tbody>
-            {!loading && rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: 'center', color: '#64748B', padding: 30 }}>No leads here.</td></tr>}
-            {rows.map(r => {
-              const overdue = r.follow_up_at && new Date(r.follow_up_at) < new Date()
-              return (
-                <tr key={r.id}>
-                  {isManager && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
-                  <td style={{ fontWeight: 600, cursor: 'pointer' }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}<div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name || ''}</div></td>
-                  <td>{r.mobile || '—'}</td>
-                  <td>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
-                  <td><RenewalBadge regDate={r.reg_date} /></td>
-                  <td><StatusPill s={r.status} /></td>
-                  <td style={{ fontSize: 12, color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400 }}>{r.follow_up_at ? fmtDT(r.follow_up_at) : '—'}</td>
-                  {isManager && <td style={{ fontSize: 12.5 }}>{r.assigned_to_name || <span style={{ color: '#DC2626' }}>Unassigned</span>}</td>}
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.mobile && <button className="btn btn-success btn-sm" onClick={() => call(r)} title="Call & log">📞</button>}{' '}
-                    <button className="btn btn-ghost btn-sm" onClick={() => setOpenLead(r)} title="View">👁</button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', marginTop: 10, fontSize: 13 }}>
-        <select className="form-input" style={{ maxWidth: 90 }} value={pageSize} onChange={e => setPageSize(Number(e.target.value))}>{PAGE_SIZES.map(n => <option key={n} value={n}>{n}/page</option>)}</select>
+      {!loading && rows.length === 0 && (
+        <div style={{ textAlign: 'center', color: '#64748B', padding: 40, background: 'white', borderRadius: 12, border: '1px solid #e5e7eb' }}>
+          {view === 'followups' && !isManager ? '🎉 No follow-ups due right now.' : 'No leads here.'}
+        </div>
+      )}
+
+      {isMobile ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {rows.map(r => {
+            const overdue = r.follow_up_at && new Date(r.follow_up_at) < now
+            return (
+              <div key={r.id} style={{ background: 'white', border: '1px solid #e5e7eb', borderRadius: 12, padding: 12, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+                  <div style={{ minWidth: 0, display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                    {isManager && <input type="checkbox" style={{ marginTop: 4 }} checked={selected.has(r.id)} onChange={() => toggle(r.id)} />}
+                    <div style={{ minWidth: 0 }} onClick={() => setOpenLead(r)}>
+                      <div style={{ fontWeight: 700, fontSize: 14.5, color: '#0f172a' }}>{r.owner_name || '—'}</div>
+                      <div style={{ fontSize: 12.5, color: '#475569' }}>{r.mobile} · {r.reg_no || 'No reg no'}</div>
+                      <div style={{ fontSize: 12, color: '#64748B' }}>{[r.make, r.model].filter(Boolean).join(' ')}</div>
+                    </div>
+                  </div>
+                  {r.mobile && <button onClick={() => call(r)} style={{ background: '#16a34a', color: 'white', border: 'none', borderRadius: 10, width: 44, height: 44, fontSize: 18, flexShrink: 0, cursor: 'pointer' }}>📞</button>}
+                </div>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap' }}>
+                  <StageSelect lead={r} toast={toast} />
+                  <RenewalBadge regDate={r.reg_date} />
+                </div>
+                {(r.follow_up_at || isManager) && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 12 }}>
+                    <span style={{ color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 500 }}>{r.follow_up_at ? '⏰ ' + fmtDT(r.follow_up_at) : ''}</span>
+                    {isManager && <span style={{ color: r.assigned_to_name ? '#475569' : '#DC2626' }}>{r.assigned_to_name || 'Unassigned'}</span>}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ) : rows.length > 0 && (
+        <div className="table-container" style={{ overflowX: 'auto' }}>
+          <table>
+            <thead><tr>
+              {isManager && <th style={{ width: 30 }}><input type="checkbox" checked={allOnPage} onChange={togglePage} /></th>}
+              <th>Owner</th><th>Mobile</th><th>Vehicle</th><th>Reg No</th><th>Renewal Due</th><th>Stage</th><th>Last Disposition</th><th>Follow-up</th>
+              {isManager && <th>Agent</th>}
+              <th style={{ textAlign: 'right' }}>Actions</th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const overdue = r.follow_up_at && new Date(r.follow_up_at) < now
+                return (
+                  <tr key={r.id}>
+                    {isManager && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                    <td style={{ fontWeight: 600, cursor: 'pointer', color: '#0f172a' }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}{isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name}</div>}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{r.mobile || '—'}</td>
+                    <td>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
+                    <td><RenewalBadge regDate={r.reg_date} /></td>
+                    <td><StageSelect lead={r} toast={toast} /></td>
+                    <td style={{ fontSize: 12.5, color: '#475569' }}>{r.last_disposition || '—'}{r.last_called_at && <div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtDT(r.last_called_at)}</div>}</td>
+                    <td style={{ fontSize: 12, color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}>{r.follow_up_at ? fmtDT(r.follow_up_at) : '—'}</td>
+                    {isManager && <td style={{ fontSize: 12.5 }}>{r.assigned_to_name || <span style={{ color: '#DC2626' }}>Unassigned</span>}</td>}
+                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                      {r.mobile && <button onClick={() => call(r)} title="Call & log" style={{ background: '#16a34a', color: 'white', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer', marginRight: 6 }}>📞 Call</button>}
+                      <button onClick={() => setOpenLead(r)} title="View details" style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: 8, padding: '6px 10px', fontSize: 13, cursor: 'pointer' }}>👁</button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', marginTop: 10, fontSize: 13, flexWrap: 'wrap' }}>
+        <select style={{ ...fieldStyle, padding: '6px 8px' }} value={pageSize} onChange={e => setPageSize(Number(e.target.value))}>{PAGE_SIZES.map(n => <option key={n} value={n}>{n}/page</option>)}</select>
         <button className="btn btn-ghost btn-sm" disabled={page === 0} onClick={() => setPage(p => p - 1)}>‹ Prev</button>
         <span>Page {page + 1} of {pages}</span>
         <button className="btn btn-ghost btn-sm" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Next ›</button>
@@ -582,7 +731,7 @@ function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, 
           </div>
           <div className="divider" style={{ margin: '16px 0', borderTop: '1px solid #E2E8F0' }} />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div><label className="form-label">Status</label><select className="form-input" value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></div>
+            <div><label className="form-label">Status</label><select className="form-input" value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>{stageOptionsFor(edit.status).map(s => <option key={s}>{s}</option>)}</select></div>
             {isManager && <div><label className="form-label">Assigned To</label><select className="form-input" value={edit.assigned_to} onChange={e => setEdit({ ...edit, assigned_to: e.target.value })}><option value="">— Unassigned —</option>{activeAgents.map(a => <option key={a.id} value={a.id}>{a.full_name}</option>)}{lead.assigned_to && !activeAgents.some(a => a.id === lead.assigned_to) && <option value={lead.assigned_to}>{lead.assigned_to_name}</option>}</select></div>}
             <div><label className="form-label">Insurer</label><input className="form-input" value={edit.insurer} onChange={e => setEdit({ ...edit, insurer: e.target.value })} /></div>
             <div><label className="form-label">Quoted Premium ₹</label><input className="form-input" inputMode="numeric" value={edit.quoted_premium} onChange={e => setEdit({ ...edit, quoted_premium: e.target.value })} /></div>
@@ -614,77 +763,153 @@ function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, 
 
 // ═══ Log call modal ═══════════════════════════════════════════════════════
 const draftKey = uid => `motor_calllog_draft_${uid}`
-const FINAL_STATUSES = ['Converted']
-function defaultFollowUp() { const d = new Date(Date.now() + 2 * 3600000); d.setMinutes(0, 0, 0); return toLocalInput(d) }
-function toLocalInput(d) { return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}` }
+// "2026-12-20T10:30:00Z" → IST { date:'YYYY-MM-DD', time:'HH:MM' } for the date/time pickers
+function isoToIstParts(iso) {
+  if (!iso) return null
+  const d = new Date(new Date(iso).getTime() + 330 * 60000)
+  return { date: d.toISOString().slice(0, 10), time: d.toISOString().slice(11, 16) }
+}
 
 function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
-  const saved = (() => { try { const d = JSON.parse(localStorage.getItem(draftKey(userId)) || 'null'); return d?.leadId === lead.id ? d.form : null } catch (_) { return null } })()
-  const [form, setForm] = useState(saved || { disposition: '', notes: '', follow_up: '', insurer: lead.insurer || '', quoted_premium: lead.quoted_premium ?? '', final_premium: lead.final_premium ?? '', policy_no: lead.policy_no || '' })
+  const isMobile = useIsMobile()
+  const restored = (() => { try { const d = JSON.parse(localStorage.getItem(draftKey(userId)) || 'null'); return d?.leadId === lead.id ? d.form : null } catch (_) { return null } })()
+  const existing = lead.follow_up_at && new Date(lead.follow_up_at) > new Date() ? isoToIstParts(lead.follow_up_at) : null
+  const slot = defaultCallbackSlot()
+  const [form, setForm] = useState(restored || {
+    disposition: '', stage: lead.status || 'New', notes: '',
+    cbDate: existing?.date || slot.date, cbTime: existing?.time || slot.time,
+    insurer: lead.insurer || '', quoted_premium: lead.quoted_premium ?? '', final_premium: lead.final_premium ?? '', policy_no: lead.policy_no || '',
+  })
   const [saving, setSaving] = useState(false)
+  const [history, setHistory] = useState([])
+  const set = patch => setForm(f => ({ ...f, ...patch }))
   useEffect(() => { try { localStorage.setItem(draftKey(userId), JSON.stringify({ leadId: lead.id, form })) } catch (_) { } }, [form])
+  useEffect(() => {
+    supabase.from('motor_calls').select('disposition,notes,created_at').eq('motor_lead_id', lead.id).order('created_at', { ascending: false }).limit(20)
+      .then(({ data }) => setHistory(data || []))
+  }, [lead.id])
   const close = () => { try { localStorage.removeItem(draftKey(userId)) } catch (_) { } onClose() }
-  const disp = DISPOSITIONS.find(d => d.label === form.disposition)
-  const needsFollowUp = ['Callback', 'Interested', 'Quote Sent'].includes(form.disposition)
+
+  const onDisposition = val => {
+    const patch = { disposition: val }
+    // Auto-sync Lead Stage to the disposition, unless the lead is already in a protected stage
+    // (a routine "Busy" must not knock an Interested / Quote Sent lead back down).
+    if (STAGE_OPTIONS.includes(val) && !(PROTECTED_STAGES.includes(lead.status) && !PROTECTED_STAGES.includes(val))) patch.stage = val
+    set(patch)
+  }
+  const showSchedule = SCHEDULE_DISPOSITIONS.includes(form.disposition) || ['Callback', 'Lead'].includes(form.stage)
+  const scheduleRequired = REQUIRED_SCHEDULE.includes(form.disposition) || ['Callback', 'Lead'].includes(form.stage)
+  const problem = showSchedule && (scheduleRequired || form.cbDate || form.cbTime) ? callbackTimeProblem(form.cbDate, form.cbTime) : null
+  const showQuote = QUOTE_DISPOSITIONS.includes(form.disposition) || ['Quote Sent', 'Payment Pending', 'Converted'].includes(form.stage)
+  const showPolicy = form.disposition === 'Converted' || form.stage === 'Converted'
 
   const save = async () => {
-    if (!disp) { toast('Pick a disposition', 'error'); return }
-    if (form.disposition === 'Callback' && !form.follow_up) { toast('Set a callback time', 'error'); return }
+    if (!form.disposition) { toast('Select a disposition', 'error'); return }
+    if (problem) { toast(CALLBACK_TIME_MESSAGES[problem], 'error'); return }
     setSaving(true)
-    const followISO = needsFollowUp && form.follow_up ? new Date(form.follow_up).toISOString() : null
+    const followISO = showSchedule && form.cbDate && form.cbTime ? scheduleDueDate(form.cbDate, form.cbTime) : null
     const now = new Date()
-    const stamp = `[${now.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} (${form.disposition})]`
     const { error: e1 } = await supabase.from('motor_calls').insert([{ motor_lead_id: lead.id, agent_id: userId, disposition: form.disposition, notes: clean(form.notes), follow_up_at: followISO }])
     if (e1) { setSaving(false); toast('Could not log call: ' + e1.message, 'error'); return }
     const patch = {
-      // A converted lead keeps "Converted" unless the manager changes it
-      status: FINAL_STATUSES.includes(lead.status) && !FINAL_STATUSES.includes(disp.status) ? lead.status : disp.status,
-      last_disposition: form.disposition, last_called_at: now.toISOString(), follow_up_at: followISO,
+      status: form.stage || lead.status, last_disposition: form.disposition, last_called_at: now.toISOString(), follow_up_at: followISO,
       insurer: clean(form.insurer), quoted_premium: toNum(form.quoted_premium), final_premium: toNum(form.final_premium), policy_no: clean(form.policy_no),
     }
-    if (clean(form.notes)) patch.notes = (lead.notes ? lead.notes + '\n' : '') + `${stamp}: ${form.notes.trim()}`
+    if (clean(form.notes)) {
+      const stamp = now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+      patch.notes = (lead.notes ? lead.notes + '\n' : '') + `[${stamp} (${form.disposition})]: ${form.notes.trim()}`
+    }
     const { error: e2 } = await supabase.from('motor_leads').update(patch).eq('id', lead.id)
     setSaving(false)
     if (e2) { toast('Call logged, but lead update failed: ' + e2.message, 'error'); return }
     try { localStorage.removeItem(draftKey(userId)) } catch (_) { }
-    toast('Call logged'); onSaved()
+    toast('Call logged for ' + (lead.owner_name || lead.mobile)); onSaved()
   }
 
+  const focus = e => { e.target.style.borderColor = '#185FA5' }, blur = e => { e.target.style.borderColor = '#E2E8F0' }
   return (
-    <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.5)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
-      <div className="modal" style={{ background: 'white', borderRadius: 14, width: 'min(520px,100%)', maxHeight: '92vh', overflowY: 'auto' }}>
-        <div className="modal-header" style={{ padding: '14px 18px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between' }}>
-          <div><b>Log Call — {lead.owner_name || lead.mobile}</b><div style={{ fontSize: 12, color: '#64748B' }}>{[lead.make, lead.model, lead.reg_no].filter(Boolean).join(' · ')}</div></div>
-          <button className="btn btn-ghost btn-sm" onClick={close}>✕</button>
-        </div>
-        <div className="modal-body" style={{ padding: 18 }}>
-          <label className="form-label">Disposition *</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
-            {DISPOSITIONS.map(d => (
-              <button key={d.label} type="button" onClick={() => setForm(f => ({ ...f, disposition: d.label, follow_up: ['Callback', 'Interested', 'Quote Sent'].includes(d.label) ? (f.follow_up || defaultFollowUp()) : '' }))}
-                style={{ border: `1.5px solid ${d.color}`, background: form.disposition === d.label ? d.color : 'white', color: form.disposition === d.label ? 'white' : d.color, borderRadius: 18, padding: '5px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer' }}>{d.label}</button>
-            ))}
+    <>
+      <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1100 }} onClick={close} />
+      <div style={{ position: 'fixed', top: isMobile ? 'auto' : '50%', bottom: isMobile ? 0 : 'auto', left: isMobile ? 0 : '50%', transform: isMobile ? 'none' : 'translate(-50%,-50%)', background: 'white', borderRadius: isMobile ? '16px 16px 0 0' : 16, boxShadow: '0 24px 60px rgba(0,0,0,0.2)', zIndex: 1101, width: isMobile ? '100%' : '90%', maxWidth: 480, maxHeight: isMobile ? '92vh' : '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ background: 'linear-gradient(135deg,#166534,#16a34a)', padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, color: 'white' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>📞 Log Call — {lead.owner_name || 'Customer'}</div>
+            <div style={{ fontSize: 12, opacity: 0.85 }}>{lead.mobile}{lead.reg_no ? ' · ' + lead.reg_no : ''}</div>
+            <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{lead.reg_date ? ' · Renewal ' + fmtD(nextRenewal(lead.reg_date)) : ''}</div>
           </div>
-          {needsFollowUp && <div style={{ marginBottom: 10 }}><label className="form-label">Follow-up {form.disposition === 'Callback' ? '*' : ''}</label><input type="datetime-local" className="form-input" value={form.follow_up} onChange={e => setForm({ ...form, follow_up: e.target.value })} /></div>}
-          {['Interested', 'Quote Sent', 'Converted'].includes(form.disposition) && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 }}>
-              <div><label className="form-label">Insurer</label><input className="form-input" value={form.insurer} onChange={e => setForm({ ...form, insurer: e.target.value })} /></div>
-              <div><label className="form-label">Quoted Premium ₹</label><input className="form-input" inputMode="numeric" value={form.quoted_premium} onChange={e => setForm({ ...form, quoted_premium: e.target.value })} /></div>
-              {form.disposition === 'Converted' && <>
-                <div><label className="form-label">Final Premium ₹</label><input className="form-input" inputMode="numeric" value={form.final_premium} onChange={e => setForm({ ...form, final_premium: e.target.value })} /></div>
-                <div><label className="form-label">Policy No</label><input className="form-input" value={form.policy_no} onChange={e => setForm({ ...form, policy_no: e.target.value })} /></div>
+          <button onClick={close} style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: 'white', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+        </div>
+        <div style={{ padding: '16px 18px', overflowY: 'auto', flex: 1 }}>
+          <div style={{ marginBottom: 12 }}>
+            <label style={LBL}>Disposition *</label>
+            <select value={form.disposition} onChange={e => onDisposition(e.target.value)} style={FIELD} onFocus={focus} onBlur={blur}>
+              <option value="">— Select Disposition —</option>
+              {CALL_DISPOSITIONS.map(d => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </div>
+          {history.length > 0 ? (
+            <div style={{ marginBottom: 14 }}>
+              <div style={LBL}>Previous Outcomes</div>
+              <div style={{ maxHeight: 100, overflowY: 'auto', border: '1px solid #e5e7eb', borderRadius: 8, padding: '6px 10px' }}>
+                {history.map((o, i) => (
+                  <div key={i} style={{ fontSize: 12, color: '#374151', padding: '4px 0', borderBottom: i < history.length - 1 ? '1px solid #f3f4f6' : 'none' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontWeight: 600 }}>{o.disposition}</span><span style={{ color: '#9ca3af' }}>{fmtDT(o.created_at)}</span></div>
+                    {o.notes && <div style={{ color: '#6B7280' }}>{o.notes}</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : <div style={{ fontSize: 12, color: '#9ca3af', marginBottom: 14, fontStyle: 'italic' }}>No previous call outcomes for this lead</div>}
+          <div style={{ marginBottom: 12 }}>
+            <label style={LBL}>Lead Stage</label>
+            <select value={form.stage} onChange={e => set({ stage: e.target.value })} style={FIELD} onFocus={focus} onBlur={blur}>
+              {stageOptionsFor(form.stage).map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          {showSchedule && (
+            <div style={{ background: '#EFF6FF', border: '1px solid #93C5FD', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#1e40af', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{form.disposition === 'Callback' ? 'Schedule Callback' : 'Schedule Follow-up'}{scheduleRequired ? '' : ' (optional)'}</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label style={{ ...LBL, textTransform: 'none' }}>Date{scheduleRequired ? ' *' : ''}</label>
+                  <DateInput min={istToday()} value={form.cbDate} onChange={e => set({ cbDate: e.target.value })}
+                    style={{ width: '100%', padding: '8px 10px', border: '1.5px solid #93C5FD', borderRadius: 6, fontSize: 13, outline: 'none', boxSizing: 'border-box', color: '#111827' }} />
+                  {problem === 'date' && <div style={{ color: '#DC2626', fontSize: 12, marginTop: 4 }}>{CALLBACK_TIME_MESSAGES.date}</div>}
+                </div>
+                <div>
+                  <label style={{ ...LBL, textTransform: 'none' }}>Time{scheduleRequired ? ' *' : ''}</label>
+                  <TimeInput value={form.cbTime} onChange={e => set({ cbTime: e.target.value })}
+                    error={problem === 'time' || problem === 'past' ? CALLBACK_TIME_MESSAGES[problem] : null}
+                    style={{ width: '100%', padding: '8px 10px', border: '1.5px solid #93C5FD', borderRadius: 6, fontSize: 13, outline: 'none', boxSizing: 'border-box', color: '#111827' }} />
+                </div>
+              </div>
+            </div>
+          )}
+          {showQuote && (
+            <div style={{ background: '#F5F3FF', border: '1px solid #C4B5FD', borderRadius: 8, padding: 12, marginBottom: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div><label style={{ ...LBL, textTransform: 'none' }}>Insurer</label><input style={FIELD} value={form.insurer} onChange={e => set({ insurer: e.target.value })} placeholder="e.g. ICICI Lombard" /></div>
+              <div><label style={{ ...LBL, textTransform: 'none' }}>Quoted Premium ₹</label><input style={FIELD} inputMode="numeric" value={form.quoted_premium} onChange={e => set({ quoted_premium: e.target.value })} /></div>
+              {showPolicy && <>
+                <div><label style={{ ...LBL, textTransform: 'none' }}>Final Premium ₹</label><input style={FIELD} inputMode="numeric" value={form.final_premium} onChange={e => set({ final_premium: e.target.value })} /></div>
+                <div><label style={{ ...LBL, textTransform: 'none' }}>Policy No</label><input style={FIELD} value={form.policy_no} onChange={e => set({ policy_no: e.target.value })} /></div>
               </>}
             </div>
           )}
-          <label className="form-label">Notes</label>
-          <textarea className="form-input" rows={3} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="What did the customer say?" />
-        </div>
-        <div className="modal-footer" style={{ padding: '12px 18px', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button className="btn btn-ghost" onClick={close}>Cancel</button>
-          <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save Call'}</button>
+          <div style={{ marginBottom: 16 }}>
+            <label style={LBL}>Notes</label>
+            <textarea value={form.notes} onChange={e => set({ notes: e.target.value })} rows={3} placeholder="Add call notes here…"
+              style={{ ...FIELD, resize: 'vertical', fontFamily: 'inherit' }} onFocus={focus} onBlur={blur} />
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={save} disabled={saving || !!problem}
+              style={{ flex: 1, padding: 12, background: saving ? '#93C5FD' : problem ? '#CBD5E0' : '#185FA5', color: 'white', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: saving || problem ? 'not-allowed' : 'pointer' }}>
+              {saving ? 'Saving…' : '💾 Save Call Log'}
+            </button>
+            <button onClick={close} style={{ padding: '12px 16px', background: 'transparent', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#6B7280' }}>Cancel</button>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
 
@@ -994,7 +1219,12 @@ function Team({ role, orgId, agents, refresh, toast }) {
     try {
       const { data, error } = await supabase.functions.invoke('admin-users', { body: { action: 'create', email: form.email.trim() } })
       const u = data?.user
-      if (error || !u?.id) throw new Error(error?.message || data?.error || 'Could not create login')
+      if (error || !u?.id) {
+        let msg = data?.error || error?.message || 'Could not create login'
+        try { const body = await error?.context?.json?.(); if (body?.error) msg = body.error } catch (_) { }
+        if (/already (been )?registered|already exists/i.test(msg)) msg = `${form.email.trim()} is already used by another login — use a different email.`
+        throw new Error(msg)
+      }
       const { error: pe } = await supabase.from('profiles').insert([{ id: u.id, full_name: form.full_name.trim(), email: form.email.trim(), mobile: form.mobile.trim() || null, role: form.role, status: 'active', department: 'Motor Insurance', org_id: orgId }])
       if (pe) throw new Error('Login created but profile failed: ' + pe.message)
       alert(`✅ ${form.role === 'motor_manager' ? 'Motor manager' : 'Motor agent'} created\nEmail: ${form.email.trim()}\nPassword: Capital@123\nAsk them to change it after first login.`)
@@ -1052,7 +1282,7 @@ function Team({ role, orgId, agents, refresh, toast }) {
 }
 
 // ═══ Agent: my calls summary ═══════════════════════════════════════════════
-function MyCalls({ userId }) {
+function MyCalls({ userId, toast }) {
   const [calls, setCalls] = useState(null)
   useEffect(() => {
     supabase.from('motor_calls').select('*, lead:motor_lead_id(owner_name,reg_no,mobile)').eq('agent_id', userId)
@@ -1068,9 +1298,10 @@ function MyCalls({ userId }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 12, marginBottom: 16 }}>
         <Stat label="Calls Today" value={today.length} />
         <Stat label="Calls This Month" value={calls.length} color="#0891B2" />
-        <Stat label="Interested (Month)" value={count(calls, 'Interested') + count(calls, 'Quote Sent')} color="#7C3AED" />
+        <Stat label="Interested / Quote (Month)" value={count(calls, 'Interested') + count(calls, 'Quote Sent') + count(calls, 'Lead')} color="#7C3AED" />
         <Stat label="Converted (Month)" value={count(calls, 'Converted')} color="#16A34A" />
       </div>
+      <CallReport agentId={userId} toast={toast} />
       <div className="table-container">
         <table><thead><tr><th>Time</th><th>Customer</th><th>Reg No</th><th>Disposition</th><th>Notes</th></tr></thead>
           <tbody>
