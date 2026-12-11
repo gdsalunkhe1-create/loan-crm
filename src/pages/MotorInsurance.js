@@ -14,6 +14,7 @@ import { supabase } from '../supabase'
 import { exportToExcel } from '../utils/spreadsheet'
 import { openTelDialer } from '../utils/clickToCall'
 import DateInput from '../components/DateInput'
+import { IconPhone, IconEye, IconCar, IconDownload, IconRefresh, IconArrowsShuffle, IconAlarm, IconCalendarDue, IconPhoneOff, IconList, IconSearch, IconX, IconDeviceFloppy, IconFileSpreadsheet, IconCircleCheck, IconClock, IconBrandWhatsapp } from '@tabler/icons-react'
 import TimeInput from '../components/TimeInput'
 import { istToday, scheduleDueDate, callbackTimeProblem, defaultCallbackSlot, CALLBACK_TIME_MESSAGES } from '../utils/callbackTime'
 
@@ -52,6 +53,12 @@ const styleOf = st => STATUS_STYLE[st] || { bg: '#F3F4F6', color: '#4B5563' }
 const LBL = { display: 'block', fontSize: 11, fontWeight: 600, color: '#6B7280', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.04em' }
 const FIELD = { width: '100%', padding: '9px 10px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, background: 'white', color: '#111827', outline: 'none', boxSizing: 'border-box' }
 const BAR = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', borderRadius: 12, background: 'white', border: '1px solid #e5e7eb', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', marginBottom: 12 }
+// Action buttons — same look as the loan CRM (tabler line icons, no emoji)
+const BTN_CALL = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, background: '#16a34a', color: 'white', border: '1px solid #15803d', borderRadius: 8, padding: '7px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 1px 2px rgba(22,163,74,0.25)', whiteSpace: 'nowrap' }
+const BTN_ICON = (color, bg, border) => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, background: bg, color, border: `1px solid ${border}`, borderRadius: 8, cursor: 'pointer', padding: 0 })
+const BTN_VIEW = BTN_ICON('#185FA5', '#EFF6FF', '#BFDBFE')
+const BTN_WA = BTN_ICON('#15803d', '#F0FDF4', '#BBF7D0')
+const waLink = m => `https://wa.me/91${m}`
 function useIsMobile() {
   const [m, setM] = useState(typeof window !== 'undefined' && window.innerWidth < 768)
   useEffect(() => { const h = () => setM(window.innerWidth < 768); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h) }, [])
@@ -239,7 +246,7 @@ export default function MotorInsurance({ role, userId, orgId, userName }) {
     <div>
       <div className="page-header">
         <div>
-          <h1>🚗 Motor Insurance</h1>
+          <h1><IconCar size={22} stroke={1.8} color="#185FA5" /> Motor Insurance</h1>
           <p>{isManager ? 'Upload vehicle data, assign to callers and track renewals' : `Renewal calling — ${userName || ''}`}</p>
         </div>
       </div>
@@ -289,10 +296,10 @@ function CallReport({ agentId, toast }) {
   const dateStyle = { padding: '8px 10px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, outline: 'none', boxSizing: 'border-box', color: '#111827', width: 150 }
   return (
     <div style={BAR}>
-      <b style={{ fontSize: 13.5 }}>📥 Call Report</b>
+      <b style={{ fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}><IconFileSpreadsheet size={17} stroke={1.8} color="#16a34a" />Call Report</b>
       <span style={{ fontSize: 12, color: '#64748B' }}>From</span><DateInput value={from} onChange={e => setFrom(e.target.value)} style={dateStyle} />
       <span style={{ fontSize: 12, color: '#64748B' }}>To</span><DateInput value={to} onChange={e => setTo(e.target.value)} style={dateStyle} />
-      <button className="btn btn-outline btn-sm" disabled={busy} onClick={download}>{busy ? 'Preparing…' : '⬇ Download Excel'}</button>
+      <button className="btn btn-outline btn-sm" disabled={busy} onClick={download}>{busy ? 'Preparing…' : <><IconDownload size={15} stroke={1.8} style={{ verticalAlign: '-3px', marginRight: 4 }} />Download Excel</>}</button>
     </div>
   )
 }
@@ -354,7 +361,7 @@ function Overview({ agents, goLeads, toast }) {
       </div>
       <CallReport toast={toast} />
       <div className="card">
-        <div className="card-header"><h3>Team Performance — This Month</h3><button className="btn btn-ghost btn-sm" onClick={load}>↻ Refresh</button></div>
+        <div className="card-header"><h3>Team Performance — This Month</h3><button className="btn btn-ghost btn-sm" onClick={load}><IconRefresh size={15} stroke={1.8} style={{ verticalAlign: '-3px', marginRight: 4 }} />Refresh</button></div>
         <div className="table-container" style={{ border: 'none' }}>
           <table>
             <thead><tr><th>Agent</th><th>Assigned</th><th>Calls Today</th><th>Calls (Month)</th><th>Interested / Quote</th><th>Converted</th></tr></thead>
@@ -554,17 +561,20 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
     <div>
       {!isManager && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-          {[['followups', '⏰ Follow-ups Due'], ['due', '📅 Renewal ≤ 30 days'], ['new', '🆕 Not Called'], ['all', '📋 All My Leads']].map(([k, l]) => (
+          {[['followups', 'Follow-ups Due', IconAlarm], ['due', 'Renewal ≤ 30 days', IconCalendarDue], ['new', 'Not Called', IconPhoneOff], ['all', 'All My Leads', IconList]].map(([k, l, Ic]) => (
             <button key={k} onClick={() => setView(k)}
               style={{ padding: '8px 14px', borderRadius: 20, fontSize: 13, fontWeight: 600, cursor: 'pointer', border: view === k ? '1.5px solid #185FA5' : '1.5px solid #E2E8F0', background: view === k ? '#185FA5' : 'white', color: view === k ? 'white' : '#334155', display: 'flex', alignItems: 'center', gap: 6 }}>
-              {l}
+              <Ic size={15} stroke={1.8} />{l}
               {counts[k] != null && <span style={{ background: view === k ? 'rgba(255,255,255,0.25)' : (k === 'followups' && counts[k] > 0 ? '#FEE2E2' : '#F1F5F9'), color: view === k ? 'white' : (k === 'followups' && counts[k] > 0 ? '#B91C1C' : '#475569'), borderRadius: 10, padding: '0 7px', fontSize: 11.5 }}>{counts[k]}</span>}
             </button>
           ))}
         </div>
       )}
       <div style={BAR}>
-        <input style={{ ...fieldStyle, flex: '1 1 200px', maxWidth: 260 }} placeholder="🔍 Search name / mobile / reg no" value={search} onChange={e => setSearch(e.target.value)} />
+        <div style={{ position: 'relative', flex: '1 1 200px', maxWidth: 280 }}>
+          <IconSearch size={15} stroke={1.8} color="#94A3B8" style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }} />
+          <input style={{ ...fieldStyle, width: '100%', paddingLeft: 32 }} placeholder="Search name / mobile / reg no" value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
         {(isManager || view === 'all') && (
           <select style={fieldStyle} value={status} onChange={e => setStatus(e.target.value)}>
             <option value="">All Stages</option>{STATUSES.map(s => <option key={s}>{s}</option>)}
@@ -587,9 +597,9 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
             </select>
           </>
         )}
-        <button className="btn btn-ghost btn-sm" onClick={load} title="Refresh">↻</button>
-        <button className="btn btn-outline btn-sm" onClick={exportXlsx}>⬇ Download Excel</button>
-        {isManager && <button className="btn btn-primary btn-sm" onClick={() => setShowDistribute(true)}>⇄ Distribute Unassigned</button>}
+        <button onClick={load} title="Refresh" style={BTN_ICON('#475569', 'white', '#E2E8F0')}><IconRefresh size={16} stroke={1.8} /></button>
+        <button className="btn btn-outline btn-sm" onClick={exportXlsx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IconDownload size={15} stroke={1.8} />Download Excel</button>
+        {isManager && <button className="btn btn-primary btn-sm" onClick={() => setShowDistribute(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IconArrowsShuffle size={15} stroke={1.8} />Distribute Unassigned</button>}
         <span style={{ marginLeft: 'auto', fontSize: 13, color: '#64748B' }}>{loading ? 'Loading…' : `${total.toLocaleString('en-IN')} leads`}</span>
       </div>
 
@@ -607,7 +617,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
 
       {!loading && rows.length === 0 && (
         <div style={{ textAlign: 'center', color: '#64748B', padding: 40, background: 'white', borderRadius: 12, border: '1px solid #e5e7eb' }}>
-          {view === 'followups' && !isManager ? '🎉 No follow-ups due right now.' : 'No leads here.'}
+          {view === 'followups' && !isManager ? 'No follow-ups due right now.' : 'No leads here.'}
         </div>
       )}
 
@@ -626,7 +636,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                       <div style={{ fontSize: 12, color: '#64748B' }}>{[r.make, r.model].filter(Boolean).join(' ')}</div>
                     </div>
                   </div>
-                  {r.mobile && <button onClick={() => call(r)} style={{ background: '#16a34a', color: 'white', border: 'none', borderRadius: 10, width: 44, height: 44, fontSize: 18, flexShrink: 0, cursor: 'pointer' }}>📞</button>}
+                  {r.mobile && <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}><a href={waLink(r.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" style={{ ...BTN_WA, width: 40, height: 40 }}><IconBrandWhatsapp size={19} stroke={1.8} /></a><button onClick={() => call(r)} title="Call" style={{ ...BTN_CALL, width: 40, height: 40, padding: 0 }}><IconPhone size={19} stroke={1.8} /></button></div>}
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap' }}>
                   <StageSelect lead={r} toast={toast} />
@@ -634,7 +644,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                 </div>
                 {(r.follow_up_at || isManager) && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 12 }}>
-                    <span style={{ color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 500 }}>{r.follow_up_at ? '⏰ ' + fmtDT(r.follow_up_at) : ''}</span>
+                    <span style={{ color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 500 }}>{r.follow_up_at ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><IconClock size={13} stroke={1.8} />{fmtDT(r.follow_up_at)}</span> : ''}</span>
                     {isManager && <span style={{ color: r.assigned_to_name ? '#475569' : '#DC2626' }}>{r.assigned_to_name || 'Unassigned'}</span>}
                   </div>
                 )}
@@ -667,8 +677,11 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                     <td style={{ fontSize: 12, color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}>{r.follow_up_at ? fmtDT(r.follow_up_at) : '—'}</td>
                     {isManager && <td style={{ fontSize: 12.5 }}>{r.assigned_to_name || <span style={{ color: '#DC2626' }}>Unassigned</span>}</td>}
                     <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                      {r.mobile && <button onClick={() => call(r)} title="Call & log" style={{ background: '#16a34a', color: 'white', border: 'none', borderRadius: 8, padding: '6px 12px', fontSize: 13, fontWeight: 600, cursor: 'pointer', marginRight: 6 }}>📞 Call</button>}
-                      <button onClick={() => setOpenLead(r)} title="View details" style={{ background: '#F1F5F9', color: '#334155', border: 'none', borderRadius: 8, padding: '6px 10px', fontSize: 13, cursor: 'pointer' }}>👁</button>
+                      <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        {r.mobile && <button onClick={() => call(r)} title="Call and log the outcome" style={BTN_CALL}><IconPhone size={15} stroke={1.9} />Call</button>}
+                        {r.mobile && <a href={waLink(r.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" style={BTN_WA}><IconBrandWhatsapp size={17} stroke={1.8} /></a>}
+                        <button onClick={() => setOpenLead(r)} title="View details" style={BTN_VIEW}><IconEye size={17} stroke={1.8} /></button>
+                      </div>
                     </td>
                   </tr>
                 )
@@ -722,7 +735,7 @@ function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, 
       <div className="side-panel" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(520px,100%)', background: 'white', zIndex: 1001, overflowY: 'auto', boxShadow: '-8px 0 30px rgba(0,0,0,0.15)' }}>
         <div className="side-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid #E2E8F0' }}>
           <div><div style={{ fontSize: 17, fontWeight: 700 }}>{lead.owner_name || 'Unnamed owner'}</div><StatusPill s={lead.status} /></div>
-          <div>{lead.mobile && <button className="btn btn-success btn-sm" onClick={() => onCall(lead)}>📞 Call</button>} <button className="btn btn-ghost btn-sm" onClick={onClose}>✕</button></div>
+          <div><div style={{ display: 'flex', gap: 6 }}>{lead.mobile && <button onClick={() => onCall(lead)} style={BTN_CALL}><IconPhone size={15} stroke={1.9} />Call</button>}<button onClick={onClose} title="Close" style={BTN_ICON('#475569', 'white', '#E2E8F0')}><IconX size={16} stroke={1.8} /></button></div></div>
         </div>
         <div style={{ padding: '16px 20px' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 16px' }}>
@@ -832,12 +845,15 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
       <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1100 }} onClick={close} />
       <div style={{ position: 'fixed', top: isMobile ? 'auto' : '50%', bottom: isMobile ? 0 : 'auto', left: isMobile ? 0 : '50%', transform: isMobile ? 'none' : 'translate(-50%,-50%)', background: 'white', borderRadius: isMobile ? '16px 16px 0 0' : 16, boxShadow: '0 24px 60px rgba(0,0,0,0.2)', zIndex: 1101, width: isMobile ? '100%' : '90%', maxWidth: 480, maxHeight: isMobile ? '92vh' : '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
         <div style={{ background: 'linear-gradient(135deg,#166534,#16a34a)', padding: '14px 18px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, color: 'white' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(255,255,255,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><IconPhone size={18} stroke={1.8} /></div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>📞 Log Call — {lead.owner_name || 'Customer'}</div>
+            <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Log Call — {lead.owner_name || 'Customer'}</div>
             <div style={{ fontSize: 12, opacity: 0.85 }}>{lead.mobile}{lead.reg_no ? ' · ' + lead.reg_no : ''}</div>
             <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{lead.reg_date ? ' · Renewal ' + fmtD(nextRenewal(lead.reg_date)) : ''}</div>
           </div>
-          <button onClick={close} style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: 'white', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+          </div>
+          <button onClick={close} style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: 'white', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconX size={15} stroke={2} /></button>
         </div>
         <div style={{ padding: '16px 18px', overflowY: 'auto', flex: 1 }}>
           <div style={{ marginBottom: 12 }}>
@@ -903,7 +919,7 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={save} disabled={saving || !!problem}
               style={{ flex: 1, padding: 12, background: saving ? '#93C5FD' : problem ? '#CBD5E0' : '#185FA5', color: 'white', border: 'none', borderRadius: 8, fontSize: 14, fontWeight: 600, cursor: saving || problem ? 'not-allowed' : 'pointer' }}>
-              {saving ? 'Saving…' : '💾 Save Call Log'}
+              {saving ? 'Saving…' : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><IconDeviceFloppy size={16} stroke={1.8} />Save Call Log</span>}
             </button>
             <button onClick={close} style={{ padding: '12px 16px', background: 'transparent', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer', color: '#6B7280' }}>Cancel</button>
           </div>
@@ -1169,7 +1185,7 @@ function Upload({ activeAgents, orgId, toast, onDone }) {
               <Stat label="Invalid / no mobile" value={check.invalid.length} color="#DC2626" />
             </div>
             {check.badDates > 0 && <div className="info-box info-box-yellow" style={{ marginBottom: 10 }}>{check.badDates} row(s) have a REG DATE that couldn't be read — they'll import without a renewal date.</div>}
-            {(check.invalid.length + check.dupDb.length + check.dupSheet.length) > 0 && <button className="btn btn-outline btn-sm" style={{ marginBottom: 12 }} onClick={downloadRejected}>⬇ Download skipped rows</button>}
+            {(check.invalid.length + check.dupDb.length + check.dupSheet.length) > 0 && <button className="btn btn-outline btn-sm" style={{ marginBottom: 12 }} onClick={downloadRejected}><IconDownload size={15} stroke={1.8} style={{ verticalAlign: '-3px', marginRight: 4 }} />Download skipped rows</button>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div><label className="form-label">Upload name (to filter later)</label><input className="form-input" value={batchName} onChange={e => setBatchName(e.target.value)} /></div>
               <div><label className="form-label">Assignment</label>
@@ -1200,7 +1216,7 @@ function Upload({ activeAgents, orgId, toast, onDone }) {
       {result && (
         <div className="card">
           <div className="card-body">
-            <h3 style={{ marginTop: 0 }}>✅ Upload finished</h3>
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}><IconCircleCheck size={22} stroke={1.8} color="#16a34a" />Upload finished</h3>
             <p style={{ fontSize: 14 }}>Imported <b>{result.ok}</b> · Skipped as duplicates <b>{result.skipped}</b> · Invalid <b>{result.invalid}</b>{result.failed ? <> · <span style={{ color: '#DC2626' }}>Failed <b>{result.failed}</b> ({result.firstErr})</span></> : null}</p>
             <div style={{ display: 'flex', gap: 8 }}><button className="btn btn-primary" onClick={onDone}>View Leads</button><button className="btn btn-ghost" onClick={reset}>Upload another file</button></div>
           </div>
@@ -1227,7 +1243,7 @@ function Team({ role, orgId, agents, refresh, toast }) {
       }
       const { error: pe } = await supabase.from('profiles').insert([{ id: u.id, full_name: form.full_name.trim(), email: form.email.trim(), mobile: form.mobile.trim() || null, role: form.role, status: 'active', department: 'Motor Insurance', org_id: orgId }])
       if (pe) throw new Error('Login created but profile failed: ' + pe.message)
-      alert(`✅ ${form.role === 'motor_manager' ? 'Motor manager' : 'Motor agent'} created\nEmail: ${form.email.trim()}\nPassword: Capital@123\nAsk them to change it after first login.`)
+      alert(`${form.role === 'motor_manager' ? 'Motor manager' : 'Motor agent'} created\nEmail: ${form.email.trim()}\nPassword: Capital@123\nAsk them to change it after first login.`)
       setForm({ full_name: '', email: '', mobile: '', role: 'motor_agent' }); refresh()
     } catch (err) { toast(err.message, 'error') }
     setBusy(false)
