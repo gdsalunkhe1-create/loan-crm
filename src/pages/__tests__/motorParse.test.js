@@ -1,5 +1,5 @@
 jest.mock('../../supabase', () => ({ supabase: {} }))
-import { parseDateCell, normMobile, nextRenewal } from '../MotorInsurance'
+import { parseDateCell, normMobile, nextRenewal, effRenewal } from '../MotorInsurance'
 test('dates', () => {
   expect(parseDateCell('15-03-2022')).toBe('2022-03-15')
   expect(parseDateCell('15/03/22')).toBe('2022-03-15')
@@ -19,4 +19,8 @@ test('renewal', () => {
   expect(nextRenewal('2022-12-20', today).toDateString()).toBe(new Date(2026, 11, 20).toDateString())
   expect(nextRenewal('2022-01-05', today).toDateString()).toBe(new Date(2027, 0, 5).toDateString())
   expect(nextRenewal('2020-02-29', new Date(2027, 0, 1)).toDateString()).toBe(new Date(2027, 1, 28).toDateString())
+})
+test('effective renewal prefers policy expiry over reg-date estimate', () => {
+  expect(effRenewal({ reg_date: '2022-12-26', renewal_date: '2027-03-10' }).toDateString()).toBe(new Date(2027, 2, 10).toDateString())
+  expect(effRenewal({ reg_date: null, renewal_date: null })).toBe(null)
 })

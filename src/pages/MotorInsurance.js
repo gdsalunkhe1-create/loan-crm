@@ -77,6 +77,7 @@ const FIELDS = [
   { key: 'make', label: 'Make', aliases: ['vehiclemake', 'make', 'manufacturer', 'maker', 'brand'] },
   { key: 'model', label: 'Model', aliases: ['vehiclemodel', 'model'] },
   { key: 'variant', label: 'Variant', aliases: ['variant', 'vehiclevariant'] },
+  { key: 'renewal_date', label: 'Policy Expiry', aliases: ['policyexpiry', 'policyexpirydate', 'expirydate', 'expiry', 'renewaldate', 'policyenddate', 'policytodate', 'insuranceexpiry', 'insuranceupto', 'insurancevalidupto'] },
   { key: 'sale_amount', label: 'Sale Amount', aliases: ['saleamount', 'saleamt', 'exshowroom', 'invoiceamount', 'price', 'amount'] },
   { key: 'fuel_type', label: 'Fuel Type', aliases: ['fueltype', 'fuel'] },
   { key: 'seats', label: 'Seats', aliases: ['seats', 'seatingcapacity', 'seat', 'noofseats'] },
@@ -150,6 +151,13 @@ export function nextRenewal(regDate, today = new Date()) {
   if (r < t0) r = mk(t0.getFullYear() + 1)
   return r
 }
+// Effective renewal date: the actual policy expiry if an agent entered it, otherwise the
+// estimate from the registration anniversary.
+export function effRenewal(lead) {
+  if (lead?.renewal_date) { const [y, m, d] = lead.renewal_date.split('-').map(Number); return new Date(y, m - 1, d) }
+  return nextRenewal(lead?.reg_date)
+}
+const isRenewalActual = lead => !!lead?.renewal_date
 const daysUntil = (date, today = new Date()) => {
   if (!date) return null
   const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate())
@@ -184,16 +192,19 @@ function RegDateCell({ regDate }) {
     </span>
   )
 }
-function RenewalBadge({ regDate }) {
-  const r = nextRenewal(regDate)
+function RenewalBadge({ lead }) {
+  const r = effRenewal(lead)
   if (!r) return <span style={{ color: '#94A3B8' }}>—</span>
-  const n = daysUntil(r)
-  const bg = n <= 7 ? '#FEE2E2' : n <= 30 ? '#FEF3C7' : '#F1F5F9'
-  const fg = n <= 7 ? '#B91C1C' : n <= 30 ? '#92400E' : '#475569'
+  const n = daysUntil(r), actual = isRenewalActual(lead)
+  const bg = n < 0 ? '#FEE2E2' : n <= 7 ? '#FEE2E2' : n <= 30 ? '#FEF3C7' : '#F1F5F9'
+  const fg = n < 0 ? '#991B1B' : n <= 7 ? '#B91C1C' : n <= 30 ? '#92400E' : '#475569'
   return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.25 }}>
+    <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
       <span style={{ fontWeight: 600 }}>{fmtD(r)}</span>
-      <span style={{ fontSize: 11, background: bg, color: fg, borderRadius: 6, padding: '0 6px', width: 'fit-content' }}>{n === 0 ? 'Today' : `in ${n} days`}</span>
+      <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+        <span style={{ fontSize: 11, background: bg, color: fg, borderRadius: 6, padding: '0 6px', width: 'fit-content' }}>{n < 0 ? `Expired ${-n}d ago` : n === 0 ? 'Today' : `in ${n} days`}</span>
+        <span title={actual ? 'Actual policy expiry entered by agent' : 'Estimated from registration date'} style={{ fontSize: 10, color: actual ? '#15803d' : '#94A3B8', fontWeight: 600 }}>{actual ? 'Policy' : 'Est.'}</span>
+      </span>
     </span>
   )
 }
@@ -333,7 +344,7 @@ function Overview({ agents, goLeads, toast }) {
     const base = () => supabase.from('motor_leads').select('id', { count: 'exact', head: true })
     const t = startOfToday(), mStart = startOfMonth()
     const T = mmdd(t), E = mmdd(new Date(t.getTime() + 30 * 86400000))
-    const due30 = E >= T ? base().gte('reg_mmdd', T).lte('reg_mmdd', E) : base().or(`reg_mmdd.gte.${T},reg_mmdd.lte.${E}`)
+    const due30 = E >= T ? base().gte('renewal_mmdd', T).lte('renewal_mmdd', E) : base().or(`renewal_mmdd.gte.${T},renewal_mmdd.lte.${E}`)
     try {
       const [total, unassigned, fresh, due, converted, callsToday] = await Promise.all([
         cnt(base()), cnt(base().is('assigned_to', null)), cnt(base().eq('status', 'New')),
@@ -448,7 +459,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
     }
     if (f.win) {
       const t = startOfToday(), T = mmdd(t), E = mmdd(new Date(t.getTime() + Number(f.win) * 86400000))
-      q = E >= T ? q.gte('reg_mmdd', T).lte('reg_mmdd', E) : q.or(`reg_mmdd.gte.${T},reg_mmdd.lte.${E}`)
+      q = E >= T ? q.gte('renewal_mmdd', T).lte('renewal_mmdd', E) : q.or(`renewal_mmdd.gte.${T},renewal_mmdd.lte.${E}`)
     }
     return q
   }, [effective, isManager, userId])
@@ -475,7 +486,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
       if (clientSorted) {
         const all = await fetchAllMatching(10000)
         if (effective.followups) all.sort((a, b) => (a.follow_up_at || '').localeCompare(b.follow_up_at || ''))
-        else all.sort((a, b) => (daysUntil(nextRenewal(a.reg_date)) ?? 9999) - (daysUntil(nextRenewal(b.reg_date)) ?? 9999))
+        else all.sort((a, b) => (daysUntil(effRenewal(a)) ?? 9999) - (daysUntil(effRenewal(b)) ?? 9999))
         if (my !== reqId.current) return
         setTotal(all.length); setRows(all.slice(page * pageSize, (page + 1) * pageSize))
       } else {
@@ -541,10 +552,10 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
     try {
       toast('Preparing Excel…')
       const all = await fetchAllMatching()
-      const head = ['Owner Name', 'Mobile', 'Reg No', 'Reg Date', 'Renewal Due', 'Days to Renewal', 'Make', 'Model', 'Variant', 'Fuel', 'Seats', 'Sale Amount', 'Address', 'Engine No', 'Chassis No', 'Stage', 'Last Disposition', 'Last Called', 'Follow-up', 'Insurer', 'Quoted Premium', 'Final Premium', 'Policy No', 'Assigned To', 'Upload', 'Notes']
+      const head = ['Owner Name', 'Mobile', 'Reg No', 'Reg Date', 'Renewal Due', 'Renewal Source', 'Days to Renewal', 'Make', 'Model', 'Variant', 'Fuel', 'Seats', 'Sale Amount', 'Address', 'Engine No', 'Chassis No', 'Stage', 'Last Disposition', 'Last Called', 'Follow-up', 'Insurer', 'Quoted Premium', 'Final Premium', 'Policy No', 'Assigned To', 'Upload', 'Notes']
       const body = all.map(r => {
-        const rn = nextRenewal(r.reg_date)
-        return [r.owner_name, r.mobile, r.reg_no, r.reg_date ? fmtYmd(r.reg_date) : '', rn ? fmtD(rn) : '', rn ? daysUntil(rn) : '', r.make, r.model, r.variant, r.fuel_type, r.seats, r.sale_amount, r.address, r.engine_no, r.chassis_no, r.status, r.last_disposition, r.last_called_at ? fmtDT(r.last_called_at) : '', r.follow_up_at ? fmtDT(r.follow_up_at) : '', r.insurer, r.quoted_premium, r.final_premium, r.policy_no, r.assigned_to_name, r.batch_name, r.notes]
+        const rn = effRenewal(r)
+        return [r.owner_name, r.mobile, r.reg_no, r.reg_date ? fmtYmd(r.reg_date) : '', rn ? fmtD(rn) : '', r.renewal_date ? 'Policy expiry' : (rn ? 'Estimated (reg date)' : ''), rn ? daysUntil(rn) : '', r.make, r.model, r.variant, r.fuel_type, r.seats, r.sale_amount, r.address, r.engine_no, r.chassis_no, r.status, r.last_disposition, r.last_called_at ? fmtDT(r.last_called_at) : '', r.follow_up_at ? fmtDT(r.follow_up_at) : '', r.insurer, r.quoted_premium, r.final_premium, r.policy_no, r.assigned_to_name, r.batch_name, r.notes]
       })
       exportToExcel((isManager ? 'motor_leads_' : 'my_motor_leads_') + ymd(new Date()), [head, ...body], 'Motor Leads')
       toast(`Downloaded ${all.length} leads`)
@@ -566,7 +577,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
     const due = base().not('status', 'in', inList(CLOSED_STAGES))
     Promise.all([
       base().not('follow_up_at', 'is', null).lte('follow_up_at', endOfToday().toISOString()),
-      E >= T ? due.gte('reg_mmdd', T).lte('reg_mmdd', E) : due.or(`reg_mmdd.gte.${T},reg_mmdd.lte.${E}`),
+      E >= T ? due.gte('renewal_mmdd', T).lte('renewal_mmdd', E) : due.or(`renewal_mmdd.gte.${T},renewal_mmdd.lte.${E}`),
       base().eq('status', 'New'),
       base(),
     ]).then(r => setCounts({ followups: r[0].count, due: r[1].count, new: r[2].count, all: r[3].count }))
@@ -660,7 +671,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap' }}>
                   <StageSelect lead={r} toast={toast} />
-                  <RenewalBadge regDate={r.reg_date} />
+                  <RenewalBadge lead={r} />
                 </div>
                 {(r.follow_up_at || isManager) && (
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 12 }}>
@@ -692,7 +703,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                     <td style={{ maxWidth: 260 }}>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
                     <td><RegDateCell regDate={r.reg_date} /></td>
-                    <td><RenewalBadge regDate={r.reg_date} /></td>
+                    <td><RenewalBadge lead={r} /></td>
                     <td><StageSelect lead={r} toast={toast} /></td>
                     <td style={{ fontSize: 12.5, color: '#475569' }}>{r.last_disposition || '—'}{r.last_called_at && <div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtDT(r.last_called_at)}</div>}</td>
                     <td style={{ fontSize: 12, color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}>{r.follow_up_at ? fmtDT(r.follow_up_at) : '—'}</td>
@@ -728,7 +739,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
 // ═══ Lead detail drawer ════════════════════════════════════════════════════
 function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, onCall }) {
   const [calls, setCalls] = useState(null)
-  const [edit, setEdit] = useState({ status: lead.status, assigned_to: lead.assigned_to || '', insurer: lead.insurer || '', quoted_premium: lead.quoted_premium ?? '', final_premium: lead.final_premium ?? '', policy_no: lead.policy_no || '' })
+  const [edit, setEdit] = useState({ renewal_date: lead.renewal_date || '', status: lead.status, assigned_to: lead.assigned_to || '', insurer: lead.insurer || '', quoted_premium: lead.quoted_premium ?? '', final_premium: lead.final_premium ?? '', policy_no: lead.policy_no || '' })
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     supabase.from('motor_calls').select('*, agent:agent_id(full_name)').eq('motor_lead_id', lead.id).order('created_at', { ascending: false })
@@ -736,16 +747,16 @@ function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, 
   }, [lead.id])
   const save = async () => {
     setSaving(true)
-    const patch = { status: edit.status, insurer: clean(edit.insurer), quoted_premium: toNum(edit.quoted_premium), final_premium: toNum(edit.final_premium), policy_no: clean(edit.policy_no) }
+    const patch = { renewal_date: edit.renewal_date || null, status: edit.status, insurer: clean(edit.insurer), quoted_premium: toNum(edit.quoted_premium), final_premium: toNum(edit.final_premium), policy_no: clean(edit.policy_no) }
     if (isManager) patch.assigned_to = edit.assigned_to || null
     const { error } = await supabase.from('motor_leads').update(patch).eq('id', lead.id)
     setSaving(false)
     if (error) { toast('Save failed: ' + error.message, 'error'); return }
     toast('Lead updated'); onChanged()
   }
-  const renewal = nextRenewal(lead.reg_date)
+  const renewal = effRenewal(lead)
   const info = [
-    ['Reg No', lead.reg_no], ['Reg Date', fmtYmd(lead.reg_date)], ['Renewal Due', renewal ? `${fmtD(renewal)} (${daysUntil(renewal)} days)` : '—'],
+    ['Reg No', lead.reg_no], ['Reg Date', fmtYmd(lead.reg_date)], ['Renewal Due', renewal ? `${fmtD(renewal)} (${daysUntil(renewal) < 0 ? 'expired ' + -daysUntil(renewal) + ' days ago' : daysUntil(renewal) + ' days'}) · ${isRenewalActual(lead) ? 'policy expiry' : 'estimated'}` : '—'],
     ['Mobile', lead.mobile], ['Make / Model', [lead.make, lead.model].filter(Boolean).join(' ')], ['Variant', lead.variant],
     ['Fuel', lead.fuel_type], ['Seats', lead.seats], ['Sale Amount', fmtINR(lead.sale_amount)],
     ['Engine No', lead.engine_no], ['Chassis No', lead.chassis_no], ['Upload', lead.batch_name],
@@ -767,6 +778,14 @@ function LeadDrawer({ lead, isManager, activeAgents, toast, onClose, onChanged, 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div><label className="form-label">Status</label><select className="form-input" value={edit.status} onChange={e => setEdit({ ...edit, status: e.target.value })}>{stageOptionsFor(edit.status).map(s => <option key={s}>{s}</option>)}</select></div>
             {isManager && <div><label className="form-label">Assigned To</label><select className="form-input" value={edit.assigned_to} onChange={e => setEdit({ ...edit, assigned_to: e.target.value })}><option value="">— Unassigned —</option>{activeAgents.map(a => <option key={a.id} value={a.id}>{a.full_name}</option>)}{lead.assigned_to && !activeAgents.some(a => a.id === lead.assigned_to) && <option value={lead.assigned_to}>{lead.assigned_to_name}</option>}</select></div>}
+            <div style={{ gridColumn: '1/-1' }}>
+              <label className="form-label">Policy Expiry / Renewal Date</label>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <DateInput value={edit.renewal_date} onChange={e => setEdit({ ...edit, renewal_date: e.target.value })} style={{ padding: '8px 10px', border: '1.5px solid #E2E8F0', borderRadius: 8, fontSize: 13, width: 170 }} />
+                {edit.renewal_date && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEdit({ ...edit, renewal_date: '' })}>Clear</button>}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 3 }}>{lead.reg_date ? `Estimate from reg date: ${fmtD(nextRenewal(lead.reg_date))}. ` : ''}Leave empty to use the estimate.</div>
+            </div>
             <div><label className="form-label">Insurer</label><input className="form-input" value={edit.insurer} onChange={e => setEdit({ ...edit, insurer: e.target.value })} /></div>
             <div><label className="form-label">Quoted Premium ₹</label><input className="form-input" inputMode="numeric" value={edit.quoted_premium} onChange={e => setEdit({ ...edit, quoted_premium: e.target.value })} /></div>
             <div><label className="form-label">Final Premium ₹</label><input className="form-input" inputMode="numeric" value={edit.final_premium} onChange={e => setEdit({ ...edit, final_premium: e.target.value })} /></div>
@@ -810,7 +829,7 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
   const existing = lead.follow_up_at && new Date(lead.follow_up_at) > new Date() ? isoToIstParts(lead.follow_up_at) : null
   const slot = defaultCallbackSlot()
   const [form, setForm] = useState(restored || {
-    disposition: '', stage: lead.status || 'New', notes: '',
+    disposition: '', stage: lead.status || 'New', notes: '', renewal_date: lead.renewal_date || '',
     cbDate: existing?.date || slot.date, cbTime: existing?.time || slot.time,
     insurer: lead.insurer || '', quoted_premium: lead.quoted_premium ?? '', final_premium: lead.final_premium ?? '', policy_no: lead.policy_no || '',
   })
@@ -846,7 +865,7 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
     const { error: e1 } = await supabase.from('motor_calls').insert([{ motor_lead_id: lead.id, agent_id: userId, disposition: form.disposition, notes: clean(form.notes), follow_up_at: followISO }])
     if (e1) { setSaving(false); toast('Could not log call: ' + e1.message, 'error'); return }
     const patch = {
-      status: form.stage || lead.status, last_disposition: form.disposition, last_called_at: now.toISOString(), follow_up_at: followISO,
+      renewal_date: form.renewal_date || null, status: form.stage || lead.status, last_disposition: form.disposition, last_called_at: now.toISOString(), follow_up_at: followISO,
       insurer: clean(form.insurer), quoted_premium: toNum(form.quoted_premium), final_premium: toNum(form.final_premium), policy_no: clean(form.policy_no),
     }
     if (clean(form.notes)) {
@@ -871,7 +890,7 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Log Call — {lead.owner_name || 'Customer'}</div>
             <div style={{ fontSize: 12, opacity: 0.85 }}>{lead.mobile}{lead.reg_no ? ' · ' + lead.reg_no : ''}</div>
-            <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{lead.reg_date ? ' · Renewal ' + fmtD(nextRenewal(lead.reg_date)) : ''}</div>
+            <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{effRenewal(lead) ? ' · Renewal ' + fmtD(effRenewal(lead)) + (isRenewalActual(lead) ? '' : ' (est.)') : ''}</div>
           </div>
           </div>
           <button onClick={close} style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: 'white', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconX size={15} stroke={2} /></button>
@@ -932,6 +951,17 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
               </>}
             </div>
           )}
+          <div style={{ marginBottom: 12, background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 8, padding: 12 }}>
+            <label style={LBL}>Policy Expiry / Renewal Date</label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <DateInput value={form.renewal_date} onChange={e => set({ renewal_date: e.target.value })}
+                style={{ padding: '8px 10px', border: '1.5px solid #E2E8F0', borderRadius: 6, fontSize: 13, outline: 'none', boxSizing: 'border-box', color: '#111827', width: 160 }} />
+              {form.renewal_date && <button type="button" onClick={() => set({ renewal_date: '' })} style={{ background: 'none', border: 'none', color: '#64748B', fontSize: 12, cursor: 'pointer', textDecoration: 'underline' }}>Clear</button>}
+            </div>
+            <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4 }}>
+              {lead.reg_date ? <>Estimated from reg date: <b>{fmtD(nextRenewal(lead.reg_date))}</b>. </> : null}Ask the customer for the actual expiry date on their current policy.
+            </div>
+          </div>
           <div style={{ marginBottom: 16 }}>
             <label style={LBL}>Notes</label>
             <textarea value={form.notes} onChange={e => set({ notes: e.target.value })} rows={3} placeholder="Add call notes here…"
@@ -964,14 +994,14 @@ function DistributeModal({ activeAgents, toast, onClose, onDone }) {
       const need = ids.length * Number(perAgent)
       let pool = [], from = 0
       while (pool.length < (order === 'renewal' ? 50000 : need)) {
-        const { data, error } = await supabase.from('motor_leads').select('id,reg_date').is('assigned_to', null).eq('status', 'New')
+        const { data, error } = await supabase.from('motor_leads').select('id,reg_date,renewal_date').is('assigned_to', null).eq('status', 'New')
           .order('created_at', { ascending: order === 'oldest' }).order('id').range(from, from + 999)
         if (error) throw error
         pool = pool.concat(data || [])
         if (!data || data.length < 1000) break
         from += 1000
       }
-      if (order === 'renewal') pool.sort((a, b) => (daysUntil(nextRenewal(a.reg_date)) ?? 9999) - (daysUntil(nextRenewal(b.reg_date)) ?? 9999))
+      if (order === 'renewal') pool.sort((a, b) => (daysUntil(effRenewal(a)) ?? 9999) - (daysUntil(effRenewal(b)) ?? 9999))
       pool = pool.slice(0, need)
       if (!pool.length) { toast('No unassigned "New" leads left'); setBusy(false); return }
       const byAgent = Object.fromEntries(ids.map(i => [i, []]))
@@ -1043,6 +1073,7 @@ function buildRow(raw, map) {
   return {
     reg_no: clean(g('reg_no'))?.toUpperCase() || null,
     reg_date: parseDateCell(g('reg_date')),
+    renewal_date: parseDateCell(g('renewal_date')),
     owner_name: clean(g('owner_name')),
     address: clean(g('address')),
     engine_no: clean(g('engine_no')),
@@ -1186,7 +1217,7 @@ function Upload({ activeAgents, orgId, toast, onDone }) {
               <table><thead><tr><th>Reg No</th><th>Reg Date</th><th>Renewal</th><th>Owner</th><th>Mobile</th><th>Make / Model / Variant</th><th>Fuel</th><th>Sale ₹</th></tr></thead>
                 <tbody>{built.slice(0, 5).map((r, i) => (
                   <tr key={i}><td>{r.reg_no || '—'}</td><td>{r.reg_date ? fmtYmd(r.reg_date) : <span style={{ color: '#DC2626' }}>{String(r._rawDate || '—')}</span>}</td>
-                    <td>{r.reg_date ? fmtD(nextRenewal(r.reg_date)) : '—'}</td><td>{r.owner_name || '—'}</td>
+                    <td>{effRenewal(r) ? fmtD(effRenewal(r)) : '—'}</td><td>{r.owner_name || '—'}</td>
                     <td style={{ color: r.mobile ? undefined : '#DC2626' }}>{r.mobile || r._rawMobile || '—'}</td>
                     <td>{[r.make, r.model, r.variant].filter(Boolean).join(' / ') || '—'}</td><td>{r.fuel_type || '—'}</td><td>{r.sale_amount ? Number(r.sale_amount).toLocaleString('en-IN') : '—'}</td></tr>
                 ))}</tbody></table>
