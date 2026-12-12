@@ -9,12 +9,13 @@
 // Usage in Dashboard.js: <MotorInsurance role={role} userId={profile.id} orgId={profile.org_id} userName={profile.full_name}/>
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
 import { exportToExcel } from '../utils/spreadsheet'
 import { openTelDialer } from '../utils/clickToCall'
 import DateInput from '../components/DateInput'
-import { IconPhone, IconEye, IconCar, IconDownload, IconRefresh, IconArrowsShuffle, IconAlarm, IconCalendarDue, IconPhoneOff, IconList, IconSearch, IconX, IconDeviceFloppy, IconFileSpreadsheet, IconCircleCheck, IconClock, IconBrandWhatsapp, IconBell, IconTarget, IconTrophy, IconPlayerSkipForward, IconPlayerStop, IconPlayerPlay } from '@tabler/icons-react'
+import { IconPhone, IconEye, IconCar, IconDownload, IconRefresh, IconArrowsShuffle, IconAlarm, IconCalendarDue, IconPhoneOff, IconList, IconSearch, IconX, IconDeviceFloppy, IconFileSpreadsheet, IconCircleCheck, IconClock, IconBrandWhatsapp, IconBell, IconTarget, IconTrophy, IconPlayerSkipForward, IconPlayerStop, IconPlayerPlay, IconMessage, IconExternalLink } from '@tabler/icons-react'
 import TimeInput from '../components/TimeInput'
 import { istToday, scheduleDueDate, callbackTimeProblem, defaultCallbackSlot, CALLBACK_TIME_MESSAGES } from '../utils/callbackTime'
 
@@ -171,6 +172,21 @@ const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); retur
 const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d }
 const startOfMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1) }
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out }
+
+// Short, readable vehicle names for display ("MAHINDRA MAHINDRA LIMITED" → "Mahindra",
+// "XUV3XO AX5 DS MT Code-AATN0024E01-004" → "XUV3XO AX5 DS MT"). Stored data is unchanged.
+const MAKE_NOISE = /\b(LIMITED|LTD|PVT|PRIVATE|INDIA|MOTORS?|CORPORATION|CORP|COMPANY|CO|AUTOMOTIVE|AUTO|INDUSTRIES|TECHNOLOGIES)\b\.?/gi
+export function shortMake(make) {
+  if (!make) return ''
+  let w = String(make).replace(MAKE_NOISE, ' ').replace(/[&.,]/g, ' ').split(/\s+/).filter(Boolean)
+  w = w.filter((x, i) => i === 0 || x.toUpperCase() !== w[i - 1].toUpperCase())   // "MAHINDRA MAHINDRA" → "MAHINDRA"
+  const out = w.slice(0, 2).join(' ') || String(make)
+  return out.length <= 3 ? out.toUpperCase() : out.toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
+}
+export function shortModel(model) {
+  return model ? String(model).replace(/\s*code[-:\s]\S*/gi, '').replace(/\s{2,}/g, ' ').trim() : ''
+}
+const vehicleLabel = l => [shortMake(l.make), shortModel(l.model)].filter(Boolean).join(' ')
 
 // Registration date + vehicle age ("3 yrs 2 mths old")
 function vehicleAge(regDate, today = new Date()) {
@@ -702,7 +718,7 @@ function LeadsTable({ isManager, userId, userName, templates = DEFAULT_MOTOR_WA,
                     <div style={{ minWidth: 0 }} onClick={() => setOpenLead(r)}>
                       <div style={{ fontWeight: 700, fontSize: 14.5, color: '#0f172a' }}>{r.owner_name || '—'}</div>
                       <div style={{ fontSize: 12.5, color: '#475569' }}>{r.mobile} · {r.reg_no || 'No reg no'}</div>
-                      <div style={{ fontSize: 12, color: '#64748B' }}>{[r.make, r.model].filter(Boolean).join(' ')}</div>
+                      <div style={{ fontSize: 12, color: '#64748B' }}>{vehicleLabel(r)}{r.fuel_type ? ' · ' + r.fuel_type : ''}</div>
                       {r.reg_date && <div style={{ fontSize: 12, color: '#64748B' }}>Reg: {fmtYmd(r.reg_date)} · {vehicleAge(r.reg_date)}</div>}
                     </div>
                   </div>
@@ -737,9 +753,9 @@ function LeadsTable({ isManager, userId, userName, templates = DEFAULT_MOTOR_WA,
                 return (
                   <tr key={r.id}>
                     {isManager && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
-                    <td style={{ fontWeight: 600, cursor: 'pointer', color: '#0f172a' }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}{isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name}</div>}</td>
+                    <td style={{ fontWeight: 600, cursor: 'pointer', color: '#0f172a', minWidth: 170 }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}{isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name}</div>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.mobile || '—'}</td>
-                    <td style={{ maxWidth: 260 }}>{[r.make, r.model].filter(Boolean).join(' ') || '—'}<div style={{ fontSize: 11, color: '#94A3B8', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[r.variant, r.fuel_type].filter(Boolean).join(' · ')}</div></td>
+                    <td style={{ minWidth: 170, maxWidth: 240 }} title={[r.make, r.model, r.variant].filter(Boolean).join(' · ')}><div style={{ fontWeight: 600, color: '#0f172a' }}>{vehicleLabel(r) || '—'}</div><div style={{ fontSize: 11.5, color: '#64748B' }}>{[r.fuel_type, r.seats ? r.seats + ' seats' : ''].filter(Boolean).join(' · ')}</div></td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
                     <td><RegDateCell regDate={r.reg_date} /></td>
                     <td><RenewalBadge lead={r} /></td>
@@ -932,7 +948,7 @@ function LogCallModal({ lead, userId, toast, onClose, onSaved }) {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Log Call — {lead.owner_name || 'Customer'}</div>
             <div style={{ fontSize: 12, opacity: 0.85 }}>{lead.mobile}{lead.reg_no ? ' · ' + lead.reg_no : ''}</div>
-            <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{effRenewal(lead) ? ' · Renewal ' + fmtD(effRenewal(lead)) + (isRenewalActual(lead) ? '' : ' (est.)') : ''}</div>
+            <div style={{ fontSize: 11.5, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{vehicleLabel(lead)}{effRenewal(lead) ? ' · Renewal ' + fmtD(effRenewal(lead)) + (isRenewalActual(lead) ? '' : ' (est.)') : ''}</div>
           </div>
           </div>
           <button onClick={close} style={{ background: 'rgba(255,255,255,0.18)', border: 'none', color: 'white', width: 30, height: 30, borderRadius: '50%', cursor: 'pointer', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><IconX size={15} stroke={2} /></button>
@@ -1453,7 +1469,7 @@ export function fillTemplate(message, lead, agentName) {
   const title = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
   const vals = {
     name: title(lead.owner_name) || 'Customer',
-    vehicle: [lead.make, lead.model].filter(Boolean).join(' ') || 'vehicle',
+    vehicle: vehicleLabel(lead) || 'vehicle',
     reg_no: lead.reg_no || '',
     expiry: rn ? fmtD(rn) : '',
     days: rn ? Math.max(daysUntil(rn), 0) : '',
@@ -1471,32 +1487,56 @@ function openWhatsApp(mobile, text) {
 }
 
 function WhatsAppMenu({ lead, templates, agentName, size = 34 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
+  const [pos, setPos] = useState(null)          // null = closed; else { top|bottom, right }
+  const btnRef = useRef(null), menuRef = useRef(null)
+  const MENU_W = 260
+  const toggle = () => {
+    if (pos) { setPos(null); return }
+    const r = btnRef.current.getBoundingClientRect()
+    const estH = 56 + templates.length * 38 + 48
+    const below = window.innerHeight - r.bottom
+    const right = Math.max(8, window.innerWidth - r.right)
+    setPos(below >= estH || below >= r.top ? { top: r.bottom + 6, right } : { bottom: window.innerHeight - r.top + 6, right })
+  }
   useEffect(() => {
-    if (!open) return
-    const h = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
-    document.addEventListener('mousedown', h); document.addEventListener('touchstart', h)
-    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('touchstart', h) }
-  }, [open])
+    if (!pos) return
+    const close = e => { if (menuRef.current?.contains(e.target) || btnRef.current?.contains(e.target)) return; setPos(null) }
+    const closeNow = () => setPos(null)
+    document.addEventListener('mousedown', close); document.addEventListener('touchstart', close)
+    window.addEventListener('scroll', closeNow, true); window.addEventListener('resize', closeNow)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('touchstart', close); window.removeEventListener('scroll', closeNow, true); window.removeEventListener('resize', closeNow) }
+  }, [pos])
   if (!lead.mobile) return null
+  const item = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '9px 10px', borderRadius: 7, fontSize: 13, color: '#0f172a', cursor: 'pointer' }
   return (
-    <div ref={ref} style={{ position: 'relative', display: 'inline-flex' }}>
-      <button type="button" onClick={() => setOpen(o => !o)} title="WhatsApp templates" style={{ ...BTN_WA, width: size, height: size }}><IconBrandWhatsapp size={size > 36 ? 19 : 17} stroke={1.8} /></button>
-      {open && (
-        <div style={{ position: 'absolute', right: 0, top: size + 6, zIndex: 900, background: 'white', border: '1px solid #E2E8F0', borderRadius: 10, boxShadow: '0 12px 30px rgba(0,0,0,0.15)', width: 250, padding: 6, textAlign: 'left' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '6px 8px' }}>Send on WhatsApp</div>
+    <>
+      <button ref={btnRef} type="button" onClick={toggle} title="Send WhatsApp message" aria-haspopup="menu" aria-expanded={!!pos}
+        style={{ ...BTN_WA, width: size, height: size, ...(pos ? { background: '#DCFCE7', borderColor: '#86EFAC' } : null) }}>
+        <IconBrandWhatsapp size={size > 36 ? 19 : 17} stroke={1.8} />
+      </button>
+      {pos && createPortal(
+        <div ref={menuRef} role="menu" style={{ position: 'fixed', ...pos, zIndex: 3000, width: MENU_W, maxWidth: 'calc(100vw - 16px)', maxHeight: '70vh', overflowY: 'auto', background: 'white', border: '1px solid #E2E8F0', borderRadius: 12, boxShadow: '0 16px 40px rgba(15,23,42,0.18)', padding: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px 6px' }}>
+            <IconBrandWhatsapp size={16} stroke={1.8} color="#16a34a" />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.owner_name || lead.mobile}</div>
+              <div style={{ fontSize: 11, color: '#64748B' }}>+91 {lead.mobile}</div>
+            </div>
+          </div>
+          <div style={{ borderTop: '1px solid #F1F5F9', margin: '2px 0 4px' }} />
           {templates.map(t => (
-            <button key={t.id} type="button" onClick={() => { openWhatsApp(lead.mobile, fillTemplate(t.message, lead, agentName)); setOpen(false) }}
-              style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, fontSize: 13, color: '#0f172a', cursor: 'pointer' }}
-              onMouseEnter={e => { e.currentTarget.style.background = '#F0FDF4' }} onMouseLeave={e => { e.currentTarget.style.background = 'none' }}>{t.name}</button>
+            <button key={t.id} type="button" role="menuitem" onClick={() => { openWhatsApp(lead.mobile, fillTemplate(t.message, lead, agentName)); setPos(null) }}
+              style={item} onMouseEnter={e => { e.currentTarget.style.background = '#F0FDF4' }} onMouseLeave={e => { e.currentTarget.style.background = 'none' }}>
+              <IconMessage size={15} stroke={1.8} color="#16a34a" />{t.name}
+            </button>
           ))}
           <div style={{ borderTop: '1px solid #F1F5F9', margin: '4px 0' }} />
-          <button type="button" onClick={() => { openWhatsApp(lead.mobile, ''); setOpen(false) }}
-            style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>Open chat (no message)</button>
-        </div>
-      )}
-    </div>
+          <button type="button" role="menuitem" onClick={() => { openWhatsApp(lead.mobile, ''); setPos(null) }}
+            style={{ ...item, color: '#475569' }} onMouseEnter={e => { e.currentTarget.style.background = '#F8FAFC' }} onMouseLeave={e => { e.currentTarget.style.background = 'none' }}>
+            <IconExternalLink size={15} stroke={1.8} />Open chat without message
+          </button>
+        </div>, document.body)}
+    </>
   )
 }
 
@@ -1649,7 +1689,7 @@ function CallbackCenter({ userId, onCall, toast, refreshKey }) {
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 11, fontWeight: 700, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: 4 }}><IconAlarm size={13} stroke={2} />Callback due</div>
                   <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 2 }}>{l.owner_name || l.mobile}</div>
-                  <div style={{ fontSize: 12, color: '#64748B' }}>{[l.make, l.model].filter(Boolean).join(' ')}{l.reg_no ? ' · ' + l.reg_no : ''}</div>
+                  <div style={{ fontSize: 12, color: '#64748B' }}>{vehicleLabel(l)}{l.reg_no ? ' · ' + l.reg_no : ''}</div>
                   <div style={{ fontSize: 12, color: '#64748B' }}>{fmtDT(l.follow_up_at)} · {l.status}</div>
                 </div>
                 <button type="button" onClick={() => setPopups(p => p.filter(x => x.id !== l.id))} title="Dismiss" style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: 2 }}><IconX size={16} stroke={2} /></button>
@@ -1821,7 +1861,7 @@ function NextLeadBar({ lead, remaining, onCall, onSkip, onStop }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 11, opacity: 0.7, textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>Next lead · {remaining} left on this page</div>
         <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.owner_name || lead.mobile}</div>
-        <div style={{ fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{rn ? ` · renewal ${fmtD(rn)}` : ''}</div>
+        <div style={{ fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{vehicleLabel(lead)}{rn ? ` · renewal ${fmtD(rn)}` : ''}</div>
       </div>
       <button type="button" onClick={onCall} style={{ ...BTN_CALL, padding: '9px 14px' }}><IconPhone size={16} stroke={1.9} />Call</button>
       <button type="button" onClick={onSkip} title="Skip" style={{ ...BTN_ICON('white', 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)'), width: 38, height: 38 }}><IconPlayerSkipForward size={17} stroke={1.8} /></button>
