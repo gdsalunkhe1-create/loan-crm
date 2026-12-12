@@ -14,7 +14,7 @@ import { supabase } from '../supabase'
 import { exportToExcel } from '../utils/spreadsheet'
 import { openTelDialer } from '../utils/clickToCall'
 import DateInput from '../components/DateInput'
-import { IconPhone, IconEye, IconCar, IconDownload, IconRefresh, IconArrowsShuffle, IconAlarm, IconCalendarDue, IconPhoneOff, IconList, IconSearch, IconX, IconDeviceFloppy, IconFileSpreadsheet, IconCircleCheck, IconClock, IconBrandWhatsapp } from '@tabler/icons-react'
+import { IconPhone, IconEye, IconCar, IconDownload, IconRefresh, IconArrowsShuffle, IconAlarm, IconCalendarDue, IconPhoneOff, IconList, IconSearch, IconX, IconDeviceFloppy, IconFileSpreadsheet, IconCircleCheck, IconClock, IconBrandWhatsapp, IconBell, IconTarget, IconTrophy, IconPlayerSkipForward, IconPlayerStop, IconPlayerPlay } from '@tabler/icons-react'
 import TimeInput from '../components/TimeInput'
 import { istToday, scheduleDueDate, callbackTimeProblem, defaultCallbackSlot, CALLBACK_TIME_MESSAGES } from '../utils/callbackTime'
 
@@ -58,7 +58,6 @@ const BTN_CALL = { display: 'inline-flex', alignItems: 'center', justifyContent:
 const BTN_ICON = (color, bg, border) => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, background: bg, color, border: `1px solid ${border}`, borderRadius: 8, cursor: 'pointer', padding: 0 })
 const BTN_VIEW = BTN_ICON('#185FA5', '#EFF6FF', '#BFDBFE')
 const BTN_WA = BTN_ICON('#15803d', '#F0FDF4', '#BBF7D0')
-const waLink = m => `https://wa.me/91${m}`
 function useIsMobile() {
   const [m, setM] = useState(typeof window !== 'undefined' && window.innerWidth < 768)
   useEffect(() => { const h = () => setM(window.innerWidth < 768); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h) }, [])
@@ -265,30 +264,40 @@ export default function MotorInsurance({ role, userId, orgId, userName }) {
   }, [toast])
   useEffect(() => { if (isManager) fetchAgents() }, [isManager])
 
+  const [templates, reloadTemplates] = useMotorTemplates()
+  const [refreshKey, setRefreshKey] = useState(0)          // bumps after each saved call (targets, alerts)
+  const [callRequest, setCallRequest] = useState(null)     // { lead, ts } — open Log Call from an alert
+  const requestCall = lead => { if (!isManager && tab !== 'my') setTab('my'); setCallRequest({ lead, ts: Date.now() }) }
+  const onCallSaved = () => setRefreshKey(k => k + 1)
   const motorAgents = useMemo(() => agents.filter(a => a.role === 'motor_agent'), [agents])
   const activeAgents = useMemo(() => motorAgents.filter(a => a.status !== 'inactive'), [motorAgents])
 
   const tabs = isManager
-    ? [['overview', 'Overview'], ['leads', 'All Leads'], ['upload', 'Upload Data'], ['team', 'Team']]
+    ? [['overview', 'Overview'], ['leads', 'All Leads'], ['upload', 'Upload Data'], ['team', 'Team'], ['templates', 'WhatsApp Templates']]
     : [['my', 'My Leads'], ['mycalls', 'My Calls']]
 
   return (
     <div>
-      <div className="page-header">
+      <div className="page-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <div>
           <h1><IconCar size={22} stroke={1.8} color="#185FA5" /> Motor Insurance</h1>
           <p>{isManager ? 'Upload vehicle data, assign to callers and track renewals' : `Renewal calling — ${userName || ''}`}</p>
         </div>
+        {!isManager && <CallbackCenter userId={userId} onCall={requestCall} toast={toast} refreshKey={refreshKey} />}
       </div>
       <div className="page-body">
         <div className="tabs">
           {tabs.map(([k, l]) => <div key={k} className={'tab' + (tab === k ? ' active' : '')} onClick={() => { setPresetFilter(null); setTab(k) }}>{l}</div>)}
         </div>
-        {tab === 'overview' && <Overview agents={motorAgents} goLeads={f => { setPresetFilter(f); setTab('leads') }} toast={toast} />}
-        {tab === 'leads' && <LeadsTable key={JSON.stringify(presetFilter)} isManager userId={userId} agents={motorAgents} activeAgents={activeAgents} preset={presetFilter} toast={toast} />}
+        {tab === 'overview' && <><TeamLeaderboard agents={motorAgents} toast={toast} /><Overview agents={motorAgents} goLeads={f => { setPresetFilter(f); setTab('leads') }} toast={toast} /></>}
+        {tab === 'leads' && <LeadsTable key={JSON.stringify(presetFilter)} isManager userId={userId} userName={userName} templates={templates} agents={motorAgents} activeAgents={activeAgents} preset={presetFilter} toast={toast} onCallSaved={onCallSaved} />}
+        {tab === 'templates' && <TemplateEditor toast={toast} onSaved={reloadTemplates} />}
         {tab === 'upload' && <Upload activeAgents={activeAgents} orgId={orgId} toast={toast} onDone={() => setTab('leads')} />}
         {tab === 'team' && <Team role={role} orgId={orgId} agents={agents} refresh={fetchAgents} toast={toast} />}
-        {tab === 'my' && <LeadsTable isManager={false} userId={userId} agents={[]} activeAgents={[]} preset={{ view: 'followups' }} toast={toast} />}
+        {tab === 'my' && <>
+          <TargetCard userId={userId} refreshKey={refreshKey} toast={toast} />
+          <LeadsTable isManager={false} userId={userId} userName={userName} templates={templates} agents={[]} activeAgents={[]} preset={{ view: 'followups' }} toast={toast} onCallSaved={onCallSaved} callRequest={callRequest} />
+        </>}
         {tab === 'mycalls' && <MyCalls userId={userId} toast={toast} />}
       </div>
       <Toast toast={toastState} />
@@ -414,7 +423,7 @@ function Overview({ agents, goLeads, toast }) {
 
 // ═══ Leads table (manager: all leads + bulk actions; agent: own leads) ═══════
 const PAGE_SIZES = [50, 100, 200]
-function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) {
+function LeadsTable({ isManager, userId, userName, templates = DEFAULT_MOTOR_WA, agents, activeAgents, preset, toast, onCallSaved, callRequest }) {
   const [view, setView] = useState(preset?.view || 'all') // agent presets: followups | due | new | all
   const [status, setStatus] = useState(preset?.status || '')
   const [agent, setAgent] = useState(preset?.agent || '')
@@ -561,10 +570,37 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
       toast(`Downloaded ${all.length} leads`)
     } catch (e) { toast('Export error: ' + e.message, 'error') }
   }
-  const call = (lead) => {
+  // ── Next-lead dialer: after each saved call, offer the next lead on this page ──
+  const [dialerOn, setDialerOn] = useState(() => { try { return localStorage.getItem('motor_dialer_on') === '1' } catch (_) { return false } })
+  const [queue, setQueue] = useState([])
+  const [showNext, setShowNext] = useState(false)
+  useEffect(() => { try { localStorage.setItem('motor_dialer_on', dialerOn ? '1' : '0') } catch (_) { } }, [dialerOn])
+  // nextQueue: when calling from the dialer bar, the rest of the queue carries over unchanged
+  const call = (lead, nextQueue) => {
     openTelDialer(lead.mobile)
     setLogLead(lead)
+    setShowNext(false)
+    if (dialerOn) {
+      if (nextQueue) setQueue(nextQueue)
+      else { const i = rows.findIndex(r => r.id === lead.id); setQueue(i >= 0 ? rows.slice(i + 1).filter(r => r.mobile) : queue.filter(r => r.id !== lead.id)) }
+    }
   }
+  const callFresh = async (lead, nextQueue) => {
+    const { data } = await supabase.from('motor_leads').select('*').eq('id', lead.id).maybeSingle()
+    call(data || lead, nextQueue)
+  }
+  const startDialer = () => {
+    const q = rows.filter(r => r.mobile)
+    if (!q.length) { toast('No leads with a mobile number on this page', 'error'); return }
+    setDialerOn(true); setQueue(q); setShowNext(true)
+  }
+  const stopDialer = () => { setDialerOn(false); setShowNext(false); setQueue([]) }
+  const afterSave = () => {
+    setLogLead(null); load(); onCallSaved && onCallSaved()
+    if (dialerOn) { if (queue.length) setShowNext(true); else { setShowNext(false); toast(page + 1 < Math.ceil(total / pageSize) ? 'End of this page — open the next page and tap Start Calling' : 'All leads in this list are done') } }
+  }
+  // Open Log Call when a callback alert's "Call now" is tapped
+  useEffect(() => { if (callRequest?.lead) callFresh(callRequest.lead) }, [callRequest?.ts])
 
   const pages = Math.max(1, Math.ceil(total / pageSize))
 
@@ -629,6 +665,9 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
         )}
         <button onClick={load} title="Refresh" style={BTN_ICON('#475569', 'white', '#E2E8F0')}><IconRefresh size={16} stroke={1.8} /></button>
         <button className="btn btn-outline btn-sm" onClick={exportXlsx} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IconDownload size={15} stroke={1.8} />Download Excel</button>
+        {dialerOn
+          ? <button type="button" onClick={stopDialer} style={{ ...BTN_CALL, background: '#0f172a', border: '1px solid #0f172a', padding: '6px 12px' }}><IconPlayerStop size={15} stroke={1.9} />Stop Auto-Next</button>
+          : <button type="button" onClick={startDialer} title="Call leads one after another — after each saved call the next lead pops up" style={{ ...BTN_CALL, padding: '6px 12px' }}><IconPlayerPlay size={15} stroke={1.9} />Start Calling</button>}
         {isManager && <button className="btn btn-primary btn-sm" onClick={() => setShowDistribute(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><IconArrowsShuffle size={15} stroke={1.8} />Distribute Unassigned</button>}
         <span style={{ marginLeft: 'auto', fontSize: 13, color: '#64748B' }}>{loading ? 'Loading…' : `${total.toLocaleString('en-IN')} leads`}</span>
       </div>
@@ -667,7 +706,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                       {r.reg_date && <div style={{ fontSize: 12, color: '#64748B' }}>Reg: {fmtYmd(r.reg_date)} · {vehicleAge(r.reg_date)}</div>}
                     </div>
                   </div>
-                  {r.mobile && <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}><a href={waLink(r.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" style={{ ...BTN_WA, width: 40, height: 40 }}><IconBrandWhatsapp size={19} stroke={1.8} /></a><button onClick={() => call(r)} title="Call" style={{ ...BTN_CALL, width: 40, height: 40, padding: 0 }}><IconPhone size={19} stroke={1.8} /></button></div>}
+                  {r.mobile && <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}><WhatsAppMenu lead={r} templates={templates} agentName={userName} size={40} /><button onClick={() => call(r)} title="Call" style={{ ...BTN_CALL, width: 40, height: 40, padding: 0 }}><IconPhone size={19} stroke={1.8} /></button></div>}
                 </div>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginTop: 10, flexWrap: 'wrap' }}>
                   <StageSelect lead={r} toast={toast} />
@@ -711,7 +750,7 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
                     <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                         {r.mobile && <button onClick={() => call(r)} title="Call and log the outcome" style={BTN_CALL}><IconPhone size={15} stroke={1.9} />Call</button>}
-                        {r.mobile && <a href={waLink(r.mobile)} target="_blank" rel="noreferrer" title="WhatsApp" style={BTN_WA}><IconBrandWhatsapp size={17} stroke={1.8} /></a>}
+                        <WhatsAppMenu lead={r} templates={templates} agentName={userName} />
                         <button onClick={() => setOpenLead(r)} title="View details" style={BTN_VIEW}><IconEye size={17} stroke={1.8} /></button>
                       </div>
                     </td>
@@ -730,7 +769,10 @@ function LeadsTable({ isManager, userId, agents, activeAgents, preset, toast }) 
       </div>
 
       {openLead && <LeadDrawer lead={openLead} isManager={isManager} activeAgents={activeAgents} toast={toast} onClose={() => setOpenLead(null)} onChanged={() => { setOpenLead(null); load() }} onCall={l => { setOpenLead(null); call(l) }} />}
-      {logLead && <LogCallModal lead={logLead} userId={userId} toast={toast} onClose={() => setLogLead(null)} onSaved={() => { setLogLead(null); load() }} />}
+      {logLead && <LogCallModal lead={logLead} userId={userId} toast={toast} onClose={() => { setLogLead(null); if (dialerOn && queue.length) setShowNext(true) }} onSaved={afterSave} />}
+      {dialerOn && showNext && !logLead && queue.length > 0 && (
+        <NextLeadBar lead={queue[0]} remaining={queue.length} onCall={() => callFresh(queue[0], queue.slice(1))} onSkip={() => setQueue(q => { const n = q.slice(1); if (!n.length) setShowNext(false); return n })} onStop={stopDialer} />
+      )}
       {showDistribute && <DistributeModal activeAgents={activeAgents} toast={toast} onClose={() => setShowDistribute(false)} onDone={() => { setShowDistribute(false); load() }} />}
     </div>
   )
@@ -1377,6 +1419,413 @@ function MyCalls({ userId, toast }) {
             {calls.slice(0, 200).map(c => <tr key={c.id}><td style={{ whiteSpace: 'nowrap' }}>{fmtDT(c.created_at)}</td><td>{c.lead?.owner_name || '—'}</td><td>{c.lead?.reg_no || '—'}</td><td>{c.disposition}</td><td style={{ fontSize: 12.5 }}>{c.notes || ''}</td></tr>)}
           </tbody></table>
       </div>
+    </div>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Agent productivity: WhatsApp templates · callback alerts · daily targets · next-lead dialer
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── WhatsApp templates ─────────────────────────────────────────────────────
+// Placeholders: {name} {vehicle} {reg_no} {expiry} {days} {insurer} {premium} {policy_no} {agent} {company}
+export const DEFAULT_MOTOR_WA = [
+  { id: 'renewal', name: 'Renewal reminder', message: 'Namaste {name} ji,\n\nYour {vehicle} ({reg_no}) motor insurance is due for renewal on *{expiry}*.\n\nWe compare quotes from top insurers and can help you save on premium while keeping your NCB benefit. Reply *YES* and we will share your best quote today.\n\n– {agent}, {company}' },
+  { id: 'docs', name: 'Ask for policy copy / RC', message: 'Hi {name} ji, to prepare the best renewal quote for your {vehicle} ({reg_no}), please share:\n\n1. Current policy copy\n2. RC copy (front & back)\n\nYou can send photos here on WhatsApp.\n\n– {agent}, {company}' },
+  { id: 'quote', name: 'Quote shared', message: 'Hi {name} ji, here is your renewal quote for {vehicle} ({reg_no}):\n\nInsurer: *{insurer}*\nPremium: *₹{premium}*\nPolicy expiry: {expiry}\n\nShall I go ahead and issue the policy? Reply *YES* to confirm.\n\n– {agent}, {company}' },
+  { id: 'followup', name: 'Follow-up (no response)', message: 'Hi {name} ji, just a gentle reminder — your {vehicle} ({reg_no}) insurance expires in {days} days ({expiry}). A lapsed policy can mean losing your NCB discount and a vehicle inspection. Can I call you for 2 minutes?\n\n– {agent}, {company}' },
+  { id: 'issued', name: 'Policy issued – thank you', message: 'Thank you {name} ji! Your motor insurance for {vehicle} ({reg_no}) is renewed with {insurer}. Policy no: {policy_no}.\n\nWe will remind you before next year\'s renewal. For any claim help, just message us here.\n\n– {agent}, {company}' },
+]
+const WA_PLACEHOLDERS = ['{name}', '{vehicle}', '{reg_no}', '{expiry}', '{days}', '{insurer}', '{premium}', '{policy_no}', '{agent}', '{company}']
+const WA_COMPANY = 'Capital Volts'
+
+function useMotorTemplates() {
+  const [tpls, setTpls] = useState(DEFAULT_MOTOR_WA)
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('settings').select('value').eq('key', 'motor_wa_templates').maybeSingle()
+    if (data?.value) { try { const t = JSON.parse(data.value); if (Array.isArray(t) && t.length) setTpls(t) } catch (_) { } }
+  }, [])
+  useEffect(() => { load() }, [load])
+  return [tpls, load]
+}
+export function fillTemplate(message, lead, agentName) {
+  const rn = effRenewal(lead)
+  const title = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase())
+  const vals = {
+    name: title(lead.owner_name) || 'Customer',
+    vehicle: [lead.make, lead.model].filter(Boolean).join(' ') || 'vehicle',
+    reg_no: lead.reg_no || '',
+    expiry: rn ? fmtD(rn) : '',
+    days: rn ? Math.max(daysUntil(rn), 0) : '',
+    insurer: lead.insurer || '',
+    premium: lead.final_premium || lead.quoted_premium ? Number(lead.final_premium || lead.quoted_premium).toLocaleString('en-IN') : '',
+    policy_no: lead.policy_no || '',
+    agent: agentName || '',
+    company: WA_COMPANY,
+  }
+  return String(message || '').replace(/\{(\w+)\}/g, (m, k) => (k in vals ? String(vals[k]) : m))
+}
+function openWhatsApp(mobile, text) {
+  const url = `https://wa.me/91${mobile}` + (text ? `?text=${encodeURIComponent(text)}` : '')
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noreferrer'; document.body.appendChild(a); a.click(); a.remove()
+}
+
+function WhatsAppMenu({ lead, templates, agentName, size = 34 }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const h = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', h); document.addEventListener('touchstart', h)
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('touchstart', h) }
+  }, [open])
+  if (!lead.mobile) return null
+  return (
+    <div ref={ref} style={{ position: 'relative', display: 'inline-flex' }}>
+      <button type="button" onClick={() => setOpen(o => !o)} title="WhatsApp templates" style={{ ...BTN_WA, width: size, height: size }}><IconBrandWhatsapp size={size > 36 ? 19 : 17} stroke={1.8} /></button>
+      {open && (
+        <div style={{ position: 'absolute', right: 0, top: size + 6, zIndex: 900, background: 'white', border: '1px solid #E2E8F0', borderRadius: 10, boxShadow: '0 12px 30px rgba(0,0,0,0.15)', width: 250, padding: 6, textAlign: 'left' }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '6px 8px' }}>Send on WhatsApp</div>
+          {templates.map(t => (
+            <button key={t.id} type="button" onClick={() => { openWhatsApp(lead.mobile, fillTemplate(t.message, lead, agentName)); setOpen(false) }}
+              style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, fontSize: 13, color: '#0f172a', cursor: 'pointer' }}
+              onMouseEnter={e => { e.currentTarget.style.background = '#F0FDF4' }} onMouseLeave={e => { e.currentTarget.style.background = 'none' }}>{t.name}</button>
+          ))}
+          <div style={{ borderTop: '1px solid #F1F5F9', margin: '4px 0' }} />
+          <button type="button" onClick={() => { openWhatsApp(lead.mobile, ''); setOpen(false) }}
+            style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', padding: '8px 10px', borderRadius: 6, fontSize: 13, color: '#475569', cursor: 'pointer' }}>Open chat (no message)</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TemplateEditor({ toast, onSaved }) {
+  const [tpls, setTpls] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const sample = { owner_name: 'RAHUL SHARMA', make: 'MARUTI SUZUKI', model: 'SWIFT VXI', reg_no: 'MH14AB1234', reg_date: '2022-12-26', insurer: 'ICICI Lombard', quoted_premium: 8450, policy_no: 'ICL123456' }
+  useEffect(() => {
+    supabase.from('settings').select('value').eq('key', 'motor_wa_templates').maybeSingle().then(({ data }) => {
+      let t = DEFAULT_MOTOR_WA
+      if (data?.value) { try { const p = JSON.parse(data.value); if (Array.isArray(p) && p.length) t = p } catch (_) { } }
+      setTpls(t)
+    })
+  }, [])
+  if (!tpls) return <div>Loading…</div>
+  const upd = (i, k, v) => setTpls(p => p.map((t, j) => j === i ? { ...t, [k]: v } : t))
+  const save = async () => {
+    if (tpls.some(t => !t.name.trim() || !t.message.trim())) { toast('Every template needs a name and message', 'error'); return }
+    setBusy(true)
+    const value = JSON.stringify(tpls)
+    const { data: ex } = await supabase.from('settings').select('id').eq('key', 'motor_wa_templates').maybeSingle()
+    const { error } = ex ? await supabase.from('settings').update({ value }).eq('key', 'motor_wa_templates')
+      : await supabase.from('settings').insert([{ key: 'motor_wa_templates', value }])
+    setBusy(false)
+    if (error) { toast('Save failed: ' + error.message, 'error'); return }
+    toast('WhatsApp templates saved'); onSaved && onSaved()
+  }
+  return (
+    <div style={{ maxWidth: 980 }}>
+      <div className="info-box info-box-blue" style={{ marginBottom: 14, fontSize: 13 }}>
+        These messages appear when agents tap the WhatsApp button on a motor lead. Placeholders are filled in automatically: {WA_PLACEHOLDERS.map(p => <code key={p} style={{ background: 'white', padding: '1px 5px', borderRadius: 4, marginRight: 4, fontSize: 12 }}>{p}</code>)}
+      </div>
+      {tpls.map((t, i) => (
+        <div key={t.id} className="card" style={{ marginBottom: 12 }}>
+          <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 14 }}>
+            <div>
+              <label style={LBL}>Template name</label>
+              <input style={FIELD} value={t.name} onChange={e => upd(i, 'name', e.target.value)} />
+              <label style={{ ...LBL, marginTop: 10 }}>Message</label>
+              <textarea style={{ ...FIELD, minHeight: 150, fontFamily: 'inherit', resize: 'vertical' }} value={t.message} onChange={e => upd(i, 'message', e.target.value)} />
+              <button type="button" className="btn btn-ghost btn-sm" style={{ marginTop: 6, color: '#DC2626' }} onClick={() => setTpls(p => p.filter((_, j) => j !== i))}>Delete template</button>
+            </div>
+            <div>
+              <label style={LBL}>Preview</label>
+              <div style={{ background: '#E7FFDB', borderRadius: 10, padding: '10px 12px', fontSize: 13, whiteSpace: 'pre-wrap', color: '#111827', border: '1px solid #C6F0B4' }}>{fillTemplate(t.message, sample, 'Yash Lad')}</div>
+            </div>
+          </div>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button className="btn btn-outline" onClick={() => setTpls(p => [...p, { id: 'tpl_' + Date.now(), name: 'New template', message: 'Hi {name} ji, ' }])}>+ Add template</button>
+        <button className="btn btn-ghost" onClick={() => { if (window.confirm('Replace all templates with the defaults?')) setTpls(DEFAULT_MOTOR_WA) }}>Reset to defaults</button>
+        <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save Templates'}</button>
+      </div>
+    </div>
+  )
+}
+
+// ── Callback alerts (agent) ────────────────────────────────────────────────
+function playCallbackBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    const play = (f, st, d) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0, ctx.currentTime + st); g.gain.linearRampToValueAtTime(0.35, ctx.currentTime + st + 0.05); g.gain.linearRampToValueAtTime(0, ctx.currentTime + st + d); o.start(ctx.currentTime + st); o.stop(ctx.currentTime + st + d + 0.05) }
+    play(880, 0, 0.3); play(660, 0.35, 0.3); play(880, 0.7, 0.4)
+  } catch (_) { }
+}
+const ALERTED_KEY = uid => `motor_cb_alerted_${uid}`
+
+function CallbackCenter({ userId, onCall, toast, refreshKey }) {
+  const [items, setItems] = useState([])
+  const [popups, setPopups] = useState([])
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('motor_leads').select('*').eq('assigned_to', userId)
+      .not('follow_up_at', 'is', null).lte('follow_up_at', endOfToday().toISOString()).order('follow_up_at').limit(300)
+    if (error) return
+    const list = data || []
+    setItems(list)
+    // Pop up each follow-up once, when it becomes due (and anything that fell due in the last 15 minutes)
+    let alerted = {}
+    try { alerted = JSON.parse(localStorage.getItem(ALERTED_KEY(userId)) || '{}') } catch (_) { }
+    const now = Date.now()
+    const fresh = list.filter(l => { const t = new Date(l.follow_up_at).getTime(); return t <= now + 30000 && t >= now - 15 * 60000 && !alerted[l.id + '|' + l.follow_up_at] })
+    if (fresh.length) {
+      fresh.forEach(l => { alerted[l.id + '|' + l.follow_up_at] = 1 })
+      try { localStorage.setItem(ALERTED_KEY(userId), JSON.stringify(alerted)) } catch (_) { }
+      setPopups(p => [...p, ...fresh.filter(f => !p.some(x => x.id === f.id))])
+      playCallbackBeep()
+      try {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          fresh.forEach(l => new Notification('Callback due — ' + (l.owner_name || l.mobile), { body: [l.make, l.model, l.reg_no].filter(Boolean).join(' · '), tag: 'motor-' + l.id }))
+        }
+      } catch (_) { }
+    }
+  }, [userId])
+  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t) }, [load, refreshKey])
+  useEffect(() => {
+    if (!open) return
+    const h = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', h); return () => document.removeEventListener('mousedown', h)
+  }, [open])
+
+  const now = new Date()
+  const due = items.filter(l => new Date(l.follow_up_at) <= now)
+  const later = items.filter(l => new Date(l.follow_up_at) > now)
+  const snooze = async (lead, mins) => {
+    const t = new Date(Date.now() + mins * 60000).toISOString()
+    const { error } = await supabase.from('motor_leads').update({ follow_up_at: t }).eq('id', lead.id)
+    if (error) { toast('Snooze failed: ' + error.message, 'error'); return }
+    setPopups(p => p.filter(x => x.id !== lead.id)); toast(`Snoozed ${mins} min`); load()
+  }
+  const askNotify = () => { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission() } catch (_) { } }
+
+  return (
+    <>
+      <div ref={ref} style={{ position: 'relative' }}>
+        <button type="button" onClick={() => { askNotify(); setOpen(o => !o) }} title="Today's callbacks"
+          style={{ position: 'relative', ...BTN_ICON(due.length ? '#B91C1C' : '#334155', due.length ? '#FEF2F2' : 'white', due.length ? '#FECACA' : '#E2E8F0'), width: 40, height: 40 }}>
+          <IconBell size={20} stroke={1.8} />
+          {due.length > 0 && <span style={{ position: 'absolute', top: -5, right: -5, background: '#DC2626', color: 'white', borderRadius: 10, fontSize: 11, fontWeight: 700, minWidth: 18, height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 4px' }}>{due.length}</span>}
+        </button>
+        {open && (
+          <div style={{ position: 'absolute', right: 0, top: 46, zIndex: 950, width: 330, maxHeight: 420, overflowY: 'auto', background: 'white', border: '1px solid #E2E8F0', borderRadius: 12, boxShadow: '0 16px 40px rgba(0,0,0,0.18)' }}>
+            <div style={{ padding: '12px 14px', borderBottom: '1px solid #F1F5F9', fontWeight: 700, fontSize: 14 }}>Today's Callbacks</div>
+            {items.length === 0 && <div style={{ padding: 16, fontSize: 13, color: '#64748B' }}>No callbacks scheduled for today.</div>}
+            {[['Due now / overdue', due, '#B91C1C'], ['Later today', later, '#475569']].map(([title, arr, c]) => arr.length > 0 && (
+              <div key={title}>
+                <div style={{ padding: '8px 14px 4px', fontSize: 11, fontWeight: 700, color: c, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{title} ({arr.length})</div>
+                {arr.map(l => (
+                  <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', borderBottom: '1px solid #F8FAFC' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{l.owner_name || l.mobile}</div>
+                      <div style={{ fontSize: 11.5, color: '#64748B', display: 'flex', alignItems: 'center', gap: 4 }}><IconClock size={12} stroke={1.8} />{fmtDT(l.follow_up_at)} · {l.status}</div>
+                    </div>
+                    <button type="button" onClick={() => { setOpen(false); onCall(l) }} style={{ ...BTN_CALL, padding: '5px 10px', fontSize: 12 }}><IconPhone size={13} stroke={1.9} />Call</button>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {popups.length > 0 && (
+        <div style={{ position: 'fixed', right: 18, bottom: 18, zIndex: 1050, display: 'flex', flexDirection: 'column', gap: 10, width: 'min(340px, calc(100vw - 36px))' }}>
+          {popups.slice(-3).map(l => (
+            <div key={l.id} style={{ background: 'white', borderRadius: 12, boxShadow: '0 16px 40px rgba(0,0,0,0.22)', borderLeft: '5px solid #D97706', padding: '12px 14px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#B45309', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'flex', alignItems: 'center', gap: 4 }}><IconAlarm size={13} stroke={2} />Callback due</div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 2 }}>{l.owner_name || l.mobile}</div>
+                  <div style={{ fontSize: 12, color: '#64748B' }}>{[l.make, l.model].filter(Boolean).join(' ')}{l.reg_no ? ' · ' + l.reg_no : ''}</div>
+                  <div style={{ fontSize: 12, color: '#64748B' }}>{fmtDT(l.follow_up_at)} · {l.status}</div>
+                </div>
+                <button type="button" onClick={() => setPopups(p => p.filter(x => x.id !== l.id))} title="Dismiss" style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: 2 }}><IconX size={16} stroke={2} /></button>
+              </div>
+              <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+                <button type="button" onClick={() => { setPopups(p => p.filter(x => x.id !== l.id)); onCall(l) }} style={{ ...BTN_CALL, flex: 1 }}><IconPhone size={15} stroke={1.9} />Call now</button>
+                <button type="button" onClick={() => snooze(l, 10)} style={{ background: 'white', border: '1px solid #E2E8F0', borderRadius: 8, padding: '7px 10px', fontSize: 12.5, fontWeight: 600, color: '#475569', cursor: 'pointer' }}>Snooze 10m</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+// ── Daily targets + leaderboard ────────────────────────────────────────────
+function useLeaderboard(period, refreshKey) {
+  const [rows, setRows] = useState(null)
+  useEffect(() => {
+    const from = period === 'month' ? startOfMonth() : startOfToday()
+    const to = new Date(Date.now() + 86400000)
+    supabase.rpc('motor_leaderboard', { p_from: from.toISOString(), p_to: to.toISOString() })
+      .then(({ data, error }) => setRows(error ? [] : (data || [])))
+  }, [period, refreshKey])
+  return rows
+}
+function Bar({ value, target, color }) {
+  const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0
+  return (
+    <div style={{ height: 8, background: '#F1F5F9', borderRadius: 6, overflow: 'hidden' }}>
+      <div style={{ width: pct + '%', height: '100%', background: pct >= 100 ? '#16a34a' : color, borderRadius: 6, transition: 'width .4s' }} />
+    </div>
+  )
+}
+function LeaderboardList({ rows, highlightId, targets }) {
+  if (!rows) return <div style={{ fontSize: 13, color: '#64748B' }}>Loading…</div>
+  if (!rows.length) return <div style={{ fontSize: 13, color: '#64748B' }}>No motor agents yet.</div>
+  return (
+    <div>
+      {rows.map((r, i) => {
+        const tgt = targets?.[r.agent_id]
+        return (
+          <div key={r.agent_id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 8px', borderRadius: 8, background: r.agent_id === highlightId ? '#EFF6FF' : 'transparent' }}>
+            <div style={{ width: 24, height: 24, borderRadius: '50%', background: i === 0 ? '#FDE68A' : i === 1 ? '#E5E7EB' : i === 2 ? '#FED7AA' : '#F1F5F9', color: '#334155', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{i + 1}</div>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: r.agent_id === highlightId ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.full_name}{r.agent_id === highlightId ? ' (you)' : ''}</div>
+            <div style={{ fontSize: 12.5, color: '#475569', whiteSpace: 'nowrap' }}><b>{r.calls}</b>{tgt ? `/${tgt.daily_calls}` : ''} calls</div>
+            <div style={{ fontSize: 12.5, color: '#16a34a', whiteSpace: 'nowrap', minWidth: 62, textAlign: 'right' }}><b>{r.conversions}</b> conv.</div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function TargetCard({ userId, refreshKey, toast }) {
+  const [target, setTarget] = useState(null)
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ daily_calls: 80, daily_conversions: 2 })
+  const [period, setPeriod] = useState('today')
+  const [showBoard, setShowBoard] = useState(false)
+  const today = useLeaderboard('today', refreshKey)
+  const board = useLeaderboard(period, refreshKey)
+  useEffect(() => {
+    supabase.from('motor_agent_targets').select('*').eq('agent_id', userId).maybeSingle().then(({ data }) => {
+      const t = data || { daily_calls: 80, daily_conversions: 2 }
+      setTarget(t); setForm({ daily_calls: t.daily_calls, daily_conversions: t.daily_conversions })
+    })
+  }, [userId])
+  const save = async () => {
+    const row = { agent_id: userId, daily_calls: toInt(form.daily_calls) ?? 0, daily_conversions: toInt(form.daily_conversions) ?? 0, updated_at: new Date().toISOString() }
+    const { error } = await supabase.from('motor_agent_targets').upsert([row], { onConflict: 'agent_id' })
+    if (error) { toast('Could not save target: ' + error.message, 'error'); return }
+    setTarget(row); setEditing(false); toast('Daily target saved')
+  }
+  const me = (today || []).find(r => r.agent_id === userId) || { calls: 0, conversions: 0, interested: 0 }
+  const rank = (today || []).findIndex(r => r.agent_id === userId)
+  if (!target) return null
+  return (
+    <div style={{ ...BAR, display: 'block', padding: '14px 16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+        <div style={{ fontWeight: 700, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}><IconTarget size={18} stroke={1.8} color="#185FA5" />Today's Target{rank >= 0 && today?.length > 1 && <span style={{ fontSize: 12, fontWeight: 600, color: '#7C3AED', background: '#F5F3FF', borderRadius: 10, padding: '1px 8px' }}><IconTrophy size={12} stroke={2} style={{ verticalAlign: '-2px', marginRight: 3 }} />Rank #{rank + 1} of {today.length}</span>}</div>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowBoard(b => !b)}>{showBoard ? 'Hide leaderboard' : 'Leaderboard'}</button>
+          {!editing && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Edit target</button>}
+        </div>
+      </div>
+      {editing ? (
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div><label style={LBL}>Calls per day</label><input style={{ ...FIELD, width: 120 }} inputMode="numeric" value={form.daily_calls} onChange={e => setForm({ ...form, daily_calls: e.target.value })} /></div>
+          <div><label style={LBL}>Conversions per day</label><input style={{ ...FIELD, width: 140 }} inputMode="numeric" value={form.daily_conversions} onChange={e => setForm({ ...form, daily_conversions: e.target.value })} /></div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={save}>Save</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>Cancel</button>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 14 }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}><span style={{ color: '#475569', fontWeight: 600 }}>Calls</span><span><b>{me.calls}</b> / {target.daily_calls}</span></div>
+            <Bar value={me.calls} target={target.daily_calls} color="#185FA5" />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}><span style={{ color: '#475569', fontWeight: 600 }}>Conversions</span><span><b>{me.conversions}</b> / {target.daily_conversions}</span></div>
+            <Bar value={me.conversions} target={target.daily_conversions} color="#16a34a" />
+          </div>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 4 }}><span style={{ color: '#475569', fontWeight: 600 }}>Interested / Quote</span><span><b>{me.interested}</b></span></div>
+            <div style={{ fontSize: 11.5, color: '#94A3B8' }}>{target.daily_calls > me.calls ? `${target.daily_calls - me.calls} calls to go` : 'Call target done!'}</div>
+          </div>
+        </div>
+      )}
+      {showBoard && (
+        <div style={{ marginTop: 12, borderTop: '1px solid #F1F5F9', paddingTop: 10 }}>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+            {[['today', 'Today'], ['month', 'This Month']].map(([k, l]) => <button key={k} type="button" onClick={() => setPeriod(k)} className={'btn btn-sm ' + (period === k ? 'btn-primary' : 'btn-ghost')}>{l}</button>)}
+          </div>
+          <LeaderboardList rows={board} highlightId={userId} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Manager: leaderboard with each agent's targets (editable)
+function TeamLeaderboard({ agents, toast }) {
+  const [period, setPeriod] = useState('today')
+  const [key, setKey] = useState(0)
+  const rows = useLeaderboard(period, key)
+  const [targets, setTargets] = useState({})
+  const [editFor, setEditFor] = useState(null)
+  const [form, setForm] = useState({ daily_calls: 80, daily_conversions: 2 })
+  useEffect(() => {
+    supabase.from('motor_agent_targets').select('*').then(({ data }) => setTargets(Object.fromEntries((data || []).map(t => [t.agent_id, t]))))
+  }, [key])
+  const save = async () => {
+    const row = { agent_id: editFor, daily_calls: toInt(form.daily_calls) ?? 0, daily_conversions: toInt(form.daily_conversions) ?? 0, updated_at: new Date().toISOString() }
+    const { error } = await supabase.from('motor_agent_targets').upsert([row], { onConflict: 'agent_id' })
+    if (error) { toast('Could not save: ' + error.message, 'error'); return }
+    setEditFor(null); setKey(k => k + 1); toast('Target updated')
+  }
+  return (
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="card-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <h3 style={{ display: 'flex', alignItems: 'center', gap: 6 }}><IconTrophy size={18} stroke={1.8} color="#D97706" />Leaderboard</h3>
+        <div style={{ display: 'flex', gap: 6 }}>{[['today', 'Today'], ['month', 'This Month']].map(([k, l]) => <button key={k} type="button" onClick={() => setPeriod(k)} className={'btn btn-sm ' + (period === k ? 'btn-primary' : 'btn-ghost')}>{l}</button>)}</div>
+      </div>
+      <div className="card-body">
+        <LeaderboardList rows={rows} targets={period === 'today' ? targets : null} />
+        <div style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', borderTop: '1px solid #F1F5F9', paddingTop: 10 }}>
+          <div><label style={LBL}>Set daily target for</label>
+            <select style={{ ...FIELD, width: 200 }} value={editFor || ''} onChange={e => { const id = e.target.value || null; setEditFor(id); const t = targets[id]; setForm({ daily_calls: t?.daily_calls ?? 80, daily_conversions: t?.daily_conversions ?? 2 }) }}>
+              <option value="">Select agent</option>{agents.filter(a => a.status !== 'inactive').map(a => <option key={a.id} value={a.id}>{a.full_name}</option>)}
+            </select></div>
+          {editFor && <>
+            <div><label style={LBL}>Calls/day</label><input style={{ ...FIELD, width: 100 }} inputMode="numeric" value={form.daily_calls} onChange={e => setForm({ ...form, daily_calls: e.target.value })} /></div>
+            <div><label style={LBL}>Conversions/day</label><input style={{ ...FIELD, width: 120 }} inputMode="numeric" value={form.daily_conversions} onChange={e => setForm({ ...form, daily_conversions: e.target.value })} /></div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={save}>Save</button>
+          </>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Next-lead dialer bar ───────────────────────────────────────────────────
+function NextLeadBar({ lead, remaining, onCall, onSkip, onStop }) {
+  const rn = effRenewal(lead)
+  return (
+    <div style={{ position: 'fixed', left: '50%', bottom: 18, transform: 'translateX(-50%)', zIndex: 1040, width: 'min(560px, calc(100vw - 24px))', background: '#0f172a', color: 'white', borderRadius: 14, boxShadow: '0 18px 40px rgba(0,0,0,0.3)', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 11, opacity: 0.7, textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: 700 }}>Next lead · {remaining} left on this page</div>
+        <div style={{ fontWeight: 700, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{lead.owner_name || lead.mobile}</div>
+        <div style={{ fontSize: 12, opacity: 0.75, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{[lead.make, lead.model].filter(Boolean).join(' ')}{rn ? ` · renewal ${fmtD(rn)}` : ''}</div>
+      </div>
+      <button type="button" onClick={onCall} style={{ ...BTN_CALL, padding: '9px 14px' }}><IconPhone size={16} stroke={1.9} />Call</button>
+      <button type="button" onClick={onSkip} title="Skip" style={{ ...BTN_ICON('white', 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)'), width: 38, height: 38 }}><IconPlayerSkipForward size={17} stroke={1.8} /></button>
+      <button type="button" onClick={onStop} title="Stop auto-dialer" style={{ ...BTN_ICON('white', 'rgba(255,255,255,0.12)', 'rgba(255,255,255,0.2)'), width: 38, height: 38 }}><IconPlayerStop size={17} stroke={1.8} /></button>
     </div>
   )
 }

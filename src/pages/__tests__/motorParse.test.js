@@ -24,3 +24,9 @@ test('effective renewal prefers policy expiry over reg-date estimate', () => {
   expect(effRenewal({ reg_date: '2022-12-26', renewal_date: '2027-03-10' }).toDateString()).toBe(new Date(2027, 2, 10).toDateString())
   expect(effRenewal({ reg_date: null, renewal_date: null })).toBe(null)
 })
+test('WhatsApp template fills placeholders', () => {
+  const { fillTemplate } = require('../MotorInsurance')
+  const lead = { owner_name: 'SHASHIKANT GHORPADE', make: 'MAHINDRA', model: 'XUV3XO', reg_no: 'MH14MZ9034', renewal_date: '2027-01-05', insurer: 'ICICI Lombard', quoted_premium: 12500 }
+  const out = fillTemplate('Hi {name}, {vehicle} {reg_no} due {expiry}. {insurer} ₹{premium} – {agent}, {company} {unknown}', lead, 'Yash Lad')
+  expect(out).toBe('Hi Shashikant Ghorpade, MAHINDRA XUV3XO MH14MZ9034 due 05 Jan 2027. ICICI Lombard ₹12,500 – Yash Lad, Capital Volts {unknown}')
+})
