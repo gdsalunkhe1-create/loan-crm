@@ -5742,6 +5742,9 @@ let _apTab='overview'
 // mirrored to sessionStorage so a refresh keeps the preview too), so the modal comes back exactly
 // as it was left and a running import keeps reporting progress/results into it.
 const ADMIN_IMPORT_KEY='cv_admin_import_v1'
+const ADMIN_ASSIGN_FILTER_KEY='cv_admin_assign_filter_v1'
+// Whole days since a timestamp (Admin All Leads: "Unassigned · N days", export "Days Since Assigned").
+const daysSince=v=>Math.max(0,Math.floor((Date.now()-new Date(v).getTime())/864e5))
 const adminImportStore=(()=>{
   let state={}
   try{ state=JSON.parse(sessionStorage.getItem(ADMIN_IMPORT_KEY)||'{}')||{} }catch(e){ state={} }
@@ -6003,6 +6006,11 @@ export default function Dashboard({ session }) {
     const sheetDropRef                     =useRef(null)
     const [leadDateFrom,setLeadDateFrom]   =useState('')
     const [leadDateTo,setLeadDateTo]       =useState('')
+    // Date range basis: 'created' (created_at) or 'assigned' (assigned_at)
+    const [leadDateBasis,setLeadDateBasis] =useState('created')
+    // Assignment filter: 'all' | 'unassigned' | 'never' (never dialled since assigned) | 'stale3' (not dialled 3+ days)
+    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ return sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY)||'all' }catch{ return 'all' } })
+    useEffect(()=>{ try{ sessionStorage.setItem(ADMIN_ASSIGN_FILTER_KEY,leadAssignF) }catch{} },[leadAssignF])
     const [leadAmtMin,setLeadAmtMin]       =useState('')
     const [leadAmtMax,setLeadAmtMax]       =useState('')
     const [amtDropOpen,setAmtDropOpen]     =useState(false)
@@ -6040,7 +6048,7 @@ export default function Dashboard({ session }) {
 
     // Refetch the page when the page or any filter changes. A filter change on a
     // later page first jumps back to page 1 (that state change re-runs this effect).
-    const leadFilterKey=JSON.stringify([leadSearchQ,leadStatusSet,leadAgentF,selectedSheets,leadAmtMin,leadAmtMax,leadDateFrom,leadDateTo,showDupOnly])
+    const leadFilterKey=JSON.stringify([leadSearchQ,leadStatusSet,leadAgentF,selectedSheets,leadAmtMin,leadAmtMax,leadDateFrom,leadDateTo,showDupOnly,leadAssignF,leadDateBasis])
     useEffect(()=>{
       const prev=prevLeadQueryRef.current
       prevLeadQueryRef.current={key:leadFilterKey,page:leadPage}
@@ -6138,7 +6146,7 @@ export default function Dashboard({ session }) {
     }
 
     const LEAD_PAGE_SIZE=100
-    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number,previous_agent_name,previous_status,assignment_type,assigned_at'
+    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number,previous_agent_name,previous_status,assignment_type,assigned_at,assigned_by,last_called_at'
     const pgQuote=v=>'"'+String(v).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'
     // Applies the All Leads filters to a leads query, matching the old in-browser filter.
     const applyLeadFilters=q=>{
@@ -6162,10 +6170,40 @@ export default function Dashboard({ session }) {
         if(max<0) q=q.is('id',null)
         else { const L=String(max).length; const parts=['loan_amount.is.null','loan_amount.eq.""']; if(L>1) parts.push('loan_amount.match.'+pgQuote('^[0-9]{1,'+(L-1)+'}$')); parts.push('and(loan_amount.match.'+pgQuote('^[0-9]{'+L+'}$')+',loan_amount.lte.'+pgQuote(max)+')'); q=q.or(parts.join(',')) }
       }
-      // Date range is on COALESCE(assigned_at, created_at).
-      if(leadDateFrom) q=q.or('assigned_at.gte.'+leadDateFrom+',and(assigned_at.is.null,created_at.gte.'+leadDateFrom+')')
-      if(leadDateTo) q=q.or('assigned_at.lte.'+leadDateTo+'T23:59:59,and(assigned_at.is.null,created_at.lte.'+leadDateTo+'T23:59:59)')
+      // Date range on created_at or assigned_at (toggle), from local midnight to local end of day
+      // (a bare 'YYYY-MM-DD' would be read as UTC and drop leads from 00:00–05:30 IST).
+      const dateCol=leadDateBasis==='assigned'?'assigned_at':'created_at'
+      if(leadDateFrom) q=q.gte(dateCol,new Date(leadDateFrom+'T00:00:00').toISOString())
+      if(leadDateTo) q=q.lte(dateCol,new Date(leadDateTo+'T23:59:59.999').toISOString())
+      // Assignment filter. "Never dialled" (last_called_at < assigned_at) compares two columns,
+      // which a PostgREST filter can't do: the server narrows to assigned leads, isNeverDialled finishes in the browser.
+      if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
+      else if(leadAssignF==='never'||leadAssignF==='stale3') q=q.not('assigned_to','is',null)
+      if(leadAssignF==='stale3') q=q.or('last_called_at.is.null,last_called_at.lt.'+pgQuote(new Date(Date.now()-3*864e5).toISOString()))
       return q
+    }
+    const isNeverDialled=l=>!!l.assigned_to&&(!l.last_called_at||new Date(l.last_called_at)<new Date(l.assigned_at||0))
+    // "Never dialled" / "Not dialled 3+ days": oldest assignment first (oldest stuck lead on top).
+    const stuckSort=leadAssignF==='never'||leadAssignF==='stale3'
+    const orderLeads=q=>stuckSort
+      ? q.order('assigned_at',{ascending:true,nullsFirst:false}).order('id',{ascending:true})
+      : q.order('created_at',{ascending:false}).order('id',{ascending:false})
+    const sortLeadsForView=rows=>stuckSort
+      ? rows.sort((a,b)=>{ const x=a.assigned_at?new Date(a.assigned_at).getTime():Infinity, y=b.assigned_at?new Date(b.assigned_at).getTime():Infinity; return x!==y?(x<y?-1:1):(a.id<b.id?-1:a.id>b.id?1:0) })
+      : sortLeadsDesc(rows)
+    // Duplicates toggle and "Never dialled" are worked out in the browser: the ordered ids of every
+    // matching lead; null when the server query alone is enough.
+    const clientFilteredIds=async()=>{
+      if(!showDupOnly&&leadAssignF!=='never') return null
+      const cols='id,created_at,assigned_to,assigned_at,last_called_at'
+      let rows=showDupOnly?await fetchLeadsByIds([...dupLeadIds],cols,true):await fetchAllPaged(()=>applyLeadFilters(supabase.from('leads').select(cols)))
+      if(leadAssignF==='never') rows=rows.filter(isNeverDialled)
+      return sortLeadsForView(rows).map(r=>r.id)
+    }
+    // Full rows for ids, in the ids' order.
+    const fetchLeadsInOrder=async(ids,cols)=>{
+      const pos=new Map(ids.map((id,i)=>[id,i]))
+      return (await fetchLeadsByIds(ids,cols)).sort((a,b)=>pos.get(a.id)-pos.get(b.id))
     }
     const sortLeadsDesc=rows=>rows.sort((a,b)=>a.created_at===b.created_at?(a.id<b.id?1:a.id>b.id?-1:0):((a.created_at||'')<(b.created_at||'')?1:-1))
     // Fetches every row of a query 1000 at a time. Only used on demand (export,
@@ -6191,8 +6229,13 @@ export default function Dashboard({ session }) {
       }
       return sortLeadsDesc(all)
     }
-    // Every lead matching the current filters (and the Duplicates toggle).
-    const fetchAllMatchingLeads=cols=>showDupOnly?fetchLeadsByIds([...dupLeadIds],cols,true):fetchAllPaged(()=>applyLeadFilters(supabase.from('leads').select(cols)))
+    // Every lead matching the current filters (and the Duplicates toggle), in table order.
+    const fetchAllMatchingLeads=async cols=>{
+      const ids=await clientFilteredIds()
+      if(ids) return fetchLeadsInOrder(ids,cols)
+      const rows=await fetchAllPaged(()=>applyLeadFilters(supabase.from('leads').select(cols)))
+      return stuckSort?sortLeadsForView(rows):rows
+    }
     // With "All Agents", a lead also gets one extra row per mirror agent.
     const expandMirrorRows=rows=>leadAgentF==='All'?rows.reduce((acc,l)=>{ acc.push(l); if(Array.isArray(l.mirror_agents)) l.mirror_agents.filter(mid=>mid!==l.assigned_to).forEach(mid=>acc.push({...l,_mirrorAgentId:mid,_isMirrorRow:true})); return acc },[]):rows
 
@@ -6204,11 +6247,11 @@ export default function Dashboard({ session }) {
       setLeadsLoading(true)
       try{
         let rows,total
-        if(showDupOnly){
-          const all=await fetchLeadsByIds([...dupLeadIds],LEAD_TABLE_COLUMNS,true)
-          rows=all.slice(from,from+LEAD_PAGE_SIZE); total=all.length
+        const ids=await clientFilteredIds()
+        if(ids){
+          rows=await fetchLeadsInOrder(ids.slice(from,from+LEAD_PAGE_SIZE),LEAD_TABLE_COLUMNS); total=ids.length
         } else {
-          const{data,error,count}=await applyLeadFilters(supabase.from('leads').select(LEAD_TABLE_COLUMNS,{count:'exact'})).order('created_at',{ascending:false}).order('id',{ascending:false}).range(from,from+LEAD_PAGE_SIZE-1)
+          const{data,error,count}=await orderLeads(applyLeadFilters(supabase.from('leads').select(LEAD_TABLE_COLUMNS,{count:'exact'}))).range(from,from+LEAD_PAGE_SIZE-1)
           if(error) throw error
           rows=data||[]; total=count||0
         }
@@ -6470,7 +6513,8 @@ export default function Dashboard({ session }) {
         ;(oblRes.data||[]).forEach(o=>{ if(!oblMap[o.lead_id])oblMap[o.lead_id]=[]; oblMap[o.lead_id].push(o) })
         ;(taskRes.data||[]).forEach(t=>{ taskMap[t.lead_id]=t })
 
-        const headers=['Lead Name','Mobile','City','Sheet No.','Loan Amount','Current Stage','Last Disposition','Last Call Date','No. of Calls','Agent Notes','Monthly Salary','Company','Total EMI','FOIR %','Eligible Loan Amount','Obligations Summary','Callback Scheduled','Assigned Agent']
+        const headers=['Lead Name','Mobile','City','Sheet No.','Loan Amount','Current Stage','Last Disposition','Last Call Date','No. of Calls','Agent Notes','Monthly Salary','Company','Total EMI','FOIR %','Eligible Loan Amount','Obligations Summary','Callback Scheduled','Assigned Agent','Assigned On','Days Since Assigned','Last Dialled']
+        const fmtExportAt=v=>v?new Date(v).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):''
         const rows=leadsToExport.map(l=>{
           const calls=callMap[l.id]||[]
           const obls=oblMap[l.id]||[]
@@ -6487,7 +6531,10 @@ export default function Dashboard({ session }) {
             (l.notes||'').replace(/\n/g,' | '),
             l.monthly_salary||'',l.company_name||'',
             l.total_emi||'',l.foir||'',l.eligible_loan_amount||'',
-            oblSummary,cbDate,agent?.full_name||'Unassigned'
+            oblSummary,cbDate,agent?.full_name||'Unassigned',
+            fmtExportAt(l.assigned_at),
+            l.assigned_at?daysSince(l.assigned_at):'',
+            fmtExportAt(l.last_called_at)
           ]
         })
         const dd=new Date().toLocaleDateString('en-IN',{timeZone:IST_TZ}).replace(/\//g,'-')
@@ -6853,6 +6900,12 @@ export default function Dashboard({ session }) {
                   )}
                 </div>
                 <select className='form-input' style={{width:'auto',fontSize:13}} value={leadAgentF} onChange={e=>setLeadAgentF(e.target.value)}><option value='All'>All Agents</option>{users.filter(u=>['agent','team_leader'].includes(u.role)).map(u=><option key={u.id} value={u.id}>{u.full_name}</option>)}</select>
+                <select className='form-input' title='Assignment' style={{width:'auto',fontSize:13,borderColor:leadAssignF!=='all'?'#185FA5':undefined}} value={leadAssignF} onChange={e=>setLeadAssignF(e.target.value)}>
+                  <option value='all'>Assignment: All</option>
+                  <option value='unassigned'>Unassigned</option>
+                  <option value='never'>Never dialled</option>
+                  <option value='stale3'>Not dialled 3+ days</option>
+                </select>
                 <div style={{position:'relative'}} ref={sheetDropRef}>
                   <button type='button' onClick={()=>setSheetDropOpen(o=>!o)} className='form-input' style={{width:'auto',fontSize:13,cursor:'pointer',borderColor:sheetDropOpen?'#185FA5':undefined}}>{selectedSheets.length===0?'Sheet No.':`Sheet No. (${selectedSheets.length})`} ▾</button>
                   {sheetDropOpen&&(
@@ -6888,9 +6941,12 @@ export default function Dashboard({ session }) {
                     </div>
                   )}
                 </div>
+                <div title='Date range filters on' style={{display:'inline-flex',border:'1px solid #CBD5E1',borderRadius:6,overflow:'hidden',fontSize:12}}>
+                  {[['created','Created'],['assigned','Assigned']].map(([v,t])=><button key={v} type='button' onClick={()=>setLeadDateBasis(v)} style={{border:'none',padding:'4px 10px',cursor:'pointer',fontSize:12,fontWeight:600,background:leadDateBasis===v?'#185FA5':'white',color:leadDateBasis===v?'white':'#475569'}}>{t}</button>)}
+                </div>
                 <input type='date' className='form-input' style={{width:'auto',fontSize:13}} value={leadDateFrom} onChange={e=>setLeadDateFrom(e.target.value)}/>
                 <input type='date' className='form-input' style={{width:'auto',fontSize:13}} value={leadDateTo} onChange={e=>setLeadDateTo(e.target.value)}/>
-                <button className='btn btn-ghost btn-sm' onClick={()=>{setLeadSearch('');setLeadStatusSet([]);setStatusDropOpen(false);setLeadAgentF('All');setSelectedSheets([]);setSheetDropOpen(false);setSheetSearch('');setLeadAmtMin('');setLeadAmtMax('');setAmtDropOpen(false);setLeadDateFrom('');setLeadDateTo('')}}>Clear</button>
+                <button className='btn btn-ghost btn-sm' onClick={()=>{setLeadSearch('');setLeadStatusSet([]);setStatusDropOpen(false);setLeadAgentF('All');setSelectedSheets([]);setSheetDropOpen(false);setSheetSearch('');setLeadAmtMin('');setLeadAmtMax('');setAmtDropOpen(false);setLeadDateFrom('');setLeadDateTo('');setLeadDateBasis('created');setLeadAssignF('all')}}>Clear</button>
                 <button className='btn btn-outline btn-sm' style={{whiteSpace:'nowrap',fontSize:12}} onClick={exportForReassignment}>↓ Export{selected.size>0?' Selected':''} for Reassignment</button>
                 <button onClick={toggleDuplicates} disabled={dupScanning} style={{padding:'7px 13px',borderRadius:8,border:'1.5px solid '+(showDupOnly?'#dc2626':'#E2E8F0'),background:showDupOnly?'#FEF2F2':'white',color:showDupOnly?'#dc2626':'#64748B',fontSize:12,fontWeight:600,cursor:'pointer',whiteSpace:'nowrap'}}>{dupScanning?'Scanning…':<>⚠️ Duplicates{dupLeadIds.size>0?' ('+dupLeadIds.size+')':''}</>}</button>
               </div>
@@ -6948,7 +7004,7 @@ export default function Dashboard({ session }) {
 <td style={{padding:'8px 6px',verticalAlign:'middle',overflow:'hidden'}}><div style={{fontWeight:600,fontSize:12,color:'#1E293B',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={l.full_name||''}>{l.full_name||'—'}</div>{isDup&&<span style={{display:'inline-block',marginTop:2,padding:'1px 5px',borderRadius:8,background:'#FEF3C7',color:'#92400E',fontSize:9,fontWeight:700}}>⚠️ DUP</span>}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>{l.mobile||'—'}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',whiteSpace:'nowrap'}}><span style={{display:'inline-block',background:ss.bg,color:ss.color,padding:'3px 7px',borderRadius:5,fontSize:10.5,fontWeight:600,border:'1px solid '+ss.color+'33',lineHeight:1.3}}>{displayStatus||'New'}</span></td>
-<td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',overflow:'hidden',whiteSpace:'nowrap'}} title={agent?.full_name||''}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{isMirrorRow?(usersById[l._mirrorAgentId||leadAgentF]?.full_name||agent?.full_name):(agent?.full_name||<span style={{color:'#CBD5E1'}}>Unassigned</span>)}</div>{isMirrorRow&&<span style={{display:'inline-block',fontSize:9,background:'#EFF6FF',color:'#1D4ED8',padding:'1px 5px',borderRadius:4,fontWeight:700,marginTop:2}}>MIRROR</span>}{!isMirrorRow&&l.assignment_type==='transfer'&&l.previous_agent_name&&<div title={'Reassigned from '+l.previous_agent_name+(l.assigned_at?' on '+fmtAssignedAt(l.assigned_at):'')+(l.previous_status?' · their stage: '+l.previous_status:'')} style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'↩ from '}{l.previous_agent_name}{l.assigned_at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(l.assigned_at)}</span>:null}</div>}{!isMirrorRow&&reassignTrail[l.id]&&<div title={'Reassigned to: '+reassignTrail[l.id].map(t=>t.name+(t.at?' ('+fmtAssignedAt(t.at)+')':'')).join(', ')} style={{fontSize:9.5,color:'#15803D',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'→ to '}{reassignTrail[l.id][0].name}{reassignTrail[l.id].length>1?' +'+(reassignTrail[l.id].length-1):''}{reassignTrail[l.id][0].at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(reassignTrail[l.id][0].at)}</span>:null}</div>}</td>
+<td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',overflow:'hidden',whiteSpace:'nowrap'}} title={agent?.full_name||''}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{isMirrorRow?(usersById[l._mirrorAgentId||leadAgentF]?.full_name||agent?.full_name):(agent?.full_name||<span style={{color:'#CBD5E1'}}>Unassigned</span>)}</div>{!isMirrorRow&&(l.assigned_to?(l.assigned_at&&<div style={{fontSize:9.5,color:'#94A3B8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'Assigned '+fmtShortAt(l.assigned_at)}</div>):(l.created_at&&<div style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2}}>{'Unassigned · '+daysSince(l.created_at)+' day'+(daysSince(l.created_at)===1?'':'s')}</div>))}{isMirrorRow&&<span style={{display:'inline-block',fontSize:9,background:'#EFF6FF',color:'#1D4ED8',padding:'1px 5px',borderRadius:4,fontWeight:700,marginTop:2}}>MIRROR</span>}{!isMirrorRow&&l.assignment_type==='transfer'&&l.previous_agent_name&&<div title={'Reassigned from '+l.previous_agent_name+(l.assigned_at?' on '+fmtAssignedAt(l.assigned_at):'')+(l.previous_status?' · their stage: '+l.previous_status:'')} style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'↩ from '}{l.previous_agent_name}{l.assigned_at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(l.assigned_at)}</span>:null}</div>}{!isMirrorRow&&reassignTrail[l.id]&&<div title={'Reassigned to: '+reassignTrail[l.id].map(t=>t.name+(t.at?' ('+fmtAssignedAt(t.at)+')':'')).join(', ')} style={{fontSize:9.5,color:'#15803D',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'→ to '}{reassignTrail[l.id][0].name}{reassignTrail[l.id].length>1?' +'+(reassignTrail[l.id].length-1):''}{reassignTrail[l.id][0].at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(reassignTrail[l.id][0].at)}</span>:null}</div>}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#1E293B',fontWeight:500,whiteSpace:'nowrap'}}>{l.loan_amount?'₹'+Number(l.loan_amount).toLocaleString('en-IN'):<span style={{color:'#CBD5E1'}}>—</span>}</td>
 
 
