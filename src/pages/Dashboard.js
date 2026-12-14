@@ -6006,8 +6006,6 @@ export default function Dashboard({ session }) {
     const sheetDropRef                     =useRef(null)
     const [leadDateFrom,setLeadDateFrom]   =useState('')
     const [leadDateTo,setLeadDateTo]       =useState('')
-    // Date range basis: 'created' (created_at) or 'assigned' (assigned_at)
-    const [leadDateBasis,setLeadDateBasis] =useState('assigned')
     // Assignment filter: 'all' | 'assigned' | 'unassigned'. Any other saved value (e.g. the removed
     // 'never' / 'never3') falls back to 'all'.
     const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned'].includes(v)?v:'all' }catch{ return 'all' } })
@@ -6049,7 +6047,7 @@ export default function Dashboard({ session }) {
 
     // Refetch the page when the page or any filter changes. A filter change on a
     // later page first jumps back to page 1 (that state change re-runs this effect).
-    const leadFilterKey=JSON.stringify([leadSearchQ,leadStatusSet,leadAgentF,selectedSheets,leadAmtMin,leadAmtMax,leadDateFrom,leadDateTo,showDupOnly,leadAssignF,leadDateBasis])
+    const leadFilterKey=JSON.stringify([leadSearchQ,leadStatusSet,leadAgentF,selectedSheets,leadAmtMin,leadAmtMax,leadDateFrom,leadDateTo,showDupOnly,leadAssignF])
     useEffect(()=>{
       const prev=prevLeadQueryRef.current
       prevLeadQueryRef.current={key:leadFilterKey,page:leadPage}
@@ -6171,18 +6169,12 @@ export default function Dashboard({ session }) {
         if(max<0) q=q.is('id',null)
         else { const L=String(max).length; const parts=['loan_amount.is.null','loan_amount.eq.""']; if(L>1) parts.push('loan_amount.match.'+pgQuote('^[0-9]{1,'+(L-1)+'}$')); parts.push('and(loan_amount.match.'+pgQuote('^[0-9]{'+L+'}$')+',loan_amount.lte.'+pgQuote(max)+')'); q=q.or(parts.join(',')) }
       }
-      // Date range from local midnight to local end of day (a bare 'YYYY-MM-DD' would be read as UTC
-      // and drop leads from 00:00–05:30 IST). "Assigned" = COALESCE(assigned_at, created_at), as before;
-      // "Created" = created_at only.
+      // Date range on COALESCE(assigned_at, created_at), so unassigned leads still show, from local
+      // midnight to local end of day (a bare 'YYYY-MM-DD' would be read as UTC and drop leads from 00:00–05:30 IST).
       const dayStart=leadDateFrom&&new Date(leadDateFrom+'T00:00:00').toISOString()
       const dayEnd=leadDateTo&&new Date(leadDateTo+'T23:59:59.999').toISOString()
-      if(leadDateBasis==='assigned'){
-        if(dayStart) q=q.or('assigned_at.gte.'+pgQuote(dayStart)+',and(assigned_at.is.null,created_at.gte.'+pgQuote(dayStart)+')')
-        if(dayEnd) q=q.or('assigned_at.lte.'+pgQuote(dayEnd)+',and(assigned_at.is.null,created_at.lte.'+pgQuote(dayEnd)+')')
-      } else {
-        if(dayStart) q=q.gte('created_at',dayStart)
-        if(dayEnd) q=q.lte('created_at',dayEnd)
-      }
+      if(dayStart) q=q.or('assigned_at.gte.'+pgQuote(dayStart)+',and(assigned_at.is.null,created_at.gte.'+pgQuote(dayStart)+')')
+      if(dayEnd) q=q.or('assigned_at.lte.'+pgQuote(dayEnd)+',and(assigned_at.is.null,created_at.lte.'+pgQuote(dayEnd)+')')
       // Assignment filter
       if(leadAssignF==='assigned') q=q.not('assigned_to','is',null)
       else if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
@@ -6918,12 +6910,9 @@ export default function Dashboard({ session }) {
                     </div>
                   )}
                 </div>
-                <div title='Date range filters on' style={{display:'inline-flex',border:'1px solid #CBD5E1',borderRadius:6,overflow:'hidden',fontSize:12}}>
-                  {[['created','Created'],['assigned','Assigned']].map(([v,t])=><button key={v} type='button' onClick={()=>setLeadDateBasis(v)} style={{border:'none',padding:'4px 10px',cursor:'pointer',fontSize:12,fontWeight:600,background:leadDateBasis===v?'#185FA5':'white',color:leadDateBasis===v?'white':'#475569'}}>{t}</button>)}
-                </div>
                 <input type='date' className='form-input' style={{width:'auto',fontSize:13}} value={leadDateFrom} onChange={e=>setLeadDateFrom(e.target.value)}/>
                 <input type='date' className='form-input' style={{width:'auto',fontSize:13}} value={leadDateTo} onChange={e=>setLeadDateTo(e.target.value)}/>
-                <button className='btn btn-ghost btn-sm' onClick={()=>{setLeadSearch('');setLeadStatusSet([]);setStatusDropOpen(false);setLeadAgentF('All');setSelectedSheets([]);setSheetDropOpen(false);setSheetSearch('');setLeadAmtMin('');setLeadAmtMax('');setAmtDropOpen(false);setLeadDateFrom('');setLeadDateTo('');setLeadDateBasis('assigned');setLeadAssignF('all')}}>Clear</button>
+                <button className='btn btn-ghost btn-sm' onClick={()=>{setLeadSearch('');setLeadStatusSet([]);setStatusDropOpen(false);setLeadAgentF('All');setSelectedSheets([]);setSheetDropOpen(false);setSheetSearch('');setLeadAmtMin('');setLeadAmtMax('');setAmtDropOpen(false);setLeadDateFrom('');setLeadDateTo('');setLeadAssignF('all')}}>Clear</button>
                 <button className='btn btn-outline btn-sm' style={{whiteSpace:'nowrap',fontSize:12}} onClick={exportForReassignment}>↓ Export{selected.size>0?' Selected':''} for Reassignment</button>
                 <button onClick={toggleDuplicates} disabled={dupScanning} style={{padding:'7px 13px',borderRadius:8,border:'1.5px solid '+(showDupOnly?'#dc2626':'#E2E8F0'),background:showDupOnly?'#FEF2F2':'white',color:showDupOnly?'#dc2626':'#64748B',fontSize:12,fontWeight:600,cursor:'pointer',whiteSpace:'nowrap'}}>{dupScanning?'Scanning…':<>⚠️ Duplicates{dupLeadIds.size>0?' ('+dupLeadIds.size+')':''}</>}</button>
               </div>
