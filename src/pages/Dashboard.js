@@ -6008,10 +6008,10 @@ export default function Dashboard({ session }) {
     const [leadDateTo,setLeadDateTo]       =useState('')
     // Date range basis: 'created' (created_at) or 'assigned' (assigned_at)
     const [leadDateBasis,setLeadDateBasis] =useState('assigned')
-    // Assignment filter: 'all' | 'unassigned' | 'never' (not dialled since assigned) | 'never3' (same, assigned 3+ days ago)
-    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['unassigned','never','never3'].includes(v)?v:'all' }catch{ return 'all' } })
+    // Assignment filter: 'all' | 'assigned' | 'unassigned'. Any other saved value (e.g. the removed
+    // 'never' / 'never3') falls back to 'all'.
+    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned'].includes(v)?v:'all' }catch{ return 'all' } })
     useEffect(()=>{ try{ sessionStorage.setItem(ADMIN_ASSIGN_FILTER_KEY,leadAssignF) }catch{} },[leadAssignF])
-    const neverMode=leadAssignF==='never'||leadAssignF==='never3'
     const [leadAmtMin,setLeadAmtMin]       =useState('')
     const [leadAmtMax,setLeadAmtMax]       =useState('')
     const [amtDropOpen,setAmtDropOpen]     =useState(false)
@@ -6183,28 +6183,18 @@ export default function Dashboard({ session }) {
         if(dayStart) q=q.gte('created_at',dayStart)
         if(dayEnd) q=q.lte('created_at',dayEnd)
       }
-      // Assignment filter. never_dialled is a stored generated column:
-      // assigned_to IS NOT NULL AND (last_called_at IS NULL OR last_called_at < assigned_at).
-      if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
-      else if(neverMode) q=q.eq('never_dialled',true)
-      if(leadAssignF==='never3') q=q.lt('assigned_at',new Date(Date.now()-3*864e5).toISOString())
+      // Assignment filter
+      if(leadAssignF==='assigned') q=q.not('assigned_to','is',null)
+      else if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
       return q
     }
-    // Table order: newest first; the "Never dialled" filters show the oldest assignment first.
-    const orderLeads=q=>neverMode
-      ? q.order('assigned_at',{ascending:true,nullsFirst:false}).order('id',{ascending:true})
-      : q.order('created_at',{ascending:false}).order('id',{ascending:false})
-    // Same order in the browser, for the Duplicates toggle (rows fetched by id).
-    const sortLeadsForView=rows=>neverMode
-      ? rows.sort((a,b)=>{ const x=a.assigned_at?new Date(a.assigned_at).getTime():Infinity, y=b.assigned_at?new Date(b.assigned_at).getTime():Infinity; return x!==y?(x<y?-1:1):(a.id<b.id?-1:a.id>b.id?1:0) })
-      : sortLeadsDesc(rows)
     const sortLeadsDesc=rows=>rows.sort((a,b)=>a.created_at===b.created_at?(a.id<b.id?1:a.id>b.id?-1:0):((a.created_at||'')<(b.created_at||'')?1:-1))
     // Fetches every row of a query 1000 at a time. Only used on demand (export,
     // duplicates, select-all, sheet list, overview stats) — never for the table itself.
-    const fetchAllPaged=async(build,order=q=>q.order('created_at',{ascending:false}).order('id',{ascending:false}))=>{
+    const fetchAllPaged=async(build)=>{
       let all=[],from=0
       while(true){
-        const{data,error}=await order(build()).range(from,from+999)
+        const{data,error}=await build().order('created_at',{ascending:false}).order('id',{ascending:false}).range(from,from+999)
         if(error) throw error
         all=all.concat(data||[])
         if(!data||data.length<1000) return all
@@ -6223,9 +6213,7 @@ export default function Dashboard({ session }) {
       return sortLeadsDesc(all)
     }
     // Every lead matching the current filters (and the Duplicates toggle), in table order.
-    const fetchAllMatchingLeads=async cols=>showDupOnly
-      ? sortLeadsForView(await fetchLeadsByIds([...dupLeadIds],cols,true))
-      : fetchAllPaged(()=>applyLeadFilters(supabase.from('leads').select(cols)),orderLeads)
+    const fetchAllMatchingLeads=cols=>showDupOnly?fetchLeadsByIds([...dupLeadIds],cols,true):fetchAllPaged(()=>applyLeadFilters(supabase.from('leads').select(cols)))
     // With "All Agents", a lead also gets one extra row per mirror agent.
     const expandMirrorRows=rows=>leadAgentF==='All'?rows.reduce((acc,l)=>{ acc.push(l); if(Array.isArray(l.mirror_agents)) l.mirror_agents.filter(mid=>mid!==l.assigned_to).forEach(mid=>acc.push({...l,_mirrorAgentId:mid,_isMirrorRow:true})); return acc },[]):rows
 
@@ -6238,10 +6226,10 @@ export default function Dashboard({ session }) {
       try{
         let rows,total
         if(showDupOnly){
-          const all=sortLeadsForView(await fetchLeadsByIds([...dupLeadIds],LEAD_TABLE_COLUMNS,true))
+          const all=await fetchLeadsByIds([...dupLeadIds],LEAD_TABLE_COLUMNS,true)
           rows=all.slice(from,from+LEAD_PAGE_SIZE); total=all.length
         } else {
-          const{data,error,count}=await orderLeads(applyLeadFilters(supabase.from('leads').select(LEAD_TABLE_COLUMNS,{count:'exact'}))).range(from,from+LEAD_PAGE_SIZE-1)
+          const{data,error,count}=await applyLeadFilters(supabase.from('leads').select(LEAD_TABLE_COLUMNS,{count:'exact'})).order('created_at',{ascending:false}).order('id',{ascending:false}).range(from,from+LEAD_PAGE_SIZE-1)
           if(error) throw error
           rows=data||[]; total=count||0
         }
@@ -6892,9 +6880,8 @@ export default function Dashboard({ session }) {
                 <select className='form-input' style={{width:'auto',fontSize:13}} value={leadAgentF} onChange={e=>setLeadAgentF(e.target.value)}><option value='All'>All Agents</option>{users.filter(u=>['agent','team_leader'].includes(u.role)).map(u=><option key={u.id} value={u.id}>{u.full_name}</option>)}</select>
                 <select className='form-input' title='Assignment' style={{width:'auto',fontSize:13,borderColor:leadAssignF!=='all'?'#185FA5':undefined}} value={leadAssignF} onChange={e=>setLeadAssignF(e.target.value)}>
                   <option value='all'>Assignment: All</option>
+                  <option value='assigned'>Assigned</option>
                   <option value='unassigned'>Unassigned</option>
-                  <option value='never'>Never dialled</option>
-                  <option value='never3'>Never dialled (3+ days)</option>
                 </select>
                 <div style={{position:'relative'}} ref={sheetDropRef}>
                   <button type='button' onClick={()=>setSheetDropOpen(o=>!o)} className='form-input' style={{width:'auto',fontSize:13,cursor:'pointer',borderColor:sheetDropOpen?'#185FA5':undefined}}>{selectedSheets.length===0?'Sheet No.':`Sheet No. (${selectedSheets.length})`} ▾</button>
