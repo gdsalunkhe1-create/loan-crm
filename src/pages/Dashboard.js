@@ -6176,10 +6176,12 @@ export default function Dashboard({ session }) {
       if(dayStart) q=q.or('assigned_at.gte.'+pgQuote(dayStart)+',and(assigned_at.is.null,created_at.gte.'+pgQuote(dayStart)+')')
       if(dayEnd) q=q.or('assigned_at.lte.'+pgQuote(dayEnd)+',and(assigned_at.is.null,created_at.lte.'+pgQuote(dayEnd)+')')
       // Assignment filter
-      if(leadAssignF==='assigned') q=q.not('assigned_to','is',null)
+      // reassigned_away_at is set (by a DB trigger) on an original lead once a reassigned copy is inserted:
+      // those originals ("→ to" rows) are left out of Assigned and Reassigned, and shown only under All.
+      if(leadAssignF==='assigned') q=q.not('assigned_to','is',null).is('reassigned_away_at',null)
       else if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
-      // Reassigned = the copies reassignLeads creates for the new agent (the rows showing "↩ from").
-      else if(leadAssignF==='reassigned') q=q.eq('assignment_type','transfer').not('previous_agent_name','is',null)
+      // Reassigned = leads received through a reassignment (the rows showing "↩ from").
+      else if(leadAssignF==='reassigned') q=q.not('previous_agent_name','is',null).neq('previous_agent_name','').is('reassigned_away_at',null)
       return q
     }
     const sortLeadsDesc=rows=>rows.sort((a,b)=>a.created_at===b.created_at?(a.id<b.id?1:a.id>b.id?-1:0):((a.created_at||'')<(b.created_at||'')?1:-1))
