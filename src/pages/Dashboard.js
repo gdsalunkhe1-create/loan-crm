@@ -6006,9 +6006,9 @@ export default function Dashboard({ session }) {
     const sheetDropRef                     =useRef(null)
     const [leadDateFrom,setLeadDateFrom]   =useState('')
     const [leadDateTo,setLeadDateTo]       =useState('')
-    // Assignment filter: 'all' | 'assigned' | 'unassigned'. Any other saved value (e.g. the removed
-    // 'never' / 'never3') falls back to 'all'.
-    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned'].includes(v)?v:'all' }catch{ return 'all' } })
+    // Assignment filter: 'all' | 'assigned' | 'unassigned' | 'reassigned'. Any other saved value
+    // (e.g. the removed 'never' / 'never3') falls back to 'all'.
+    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned','reassigned'].includes(v)?v:'all' }catch{ return 'all' } })
     useEffect(()=>{ try{ sessionStorage.setItem(ADMIN_ASSIGN_FILTER_KEY,leadAssignF) }catch{} },[leadAssignF])
     const [leadAmtMin,setLeadAmtMin]       =useState('')
     const [leadAmtMax,setLeadAmtMax]       =useState('')
@@ -6178,6 +6178,8 @@ export default function Dashboard({ session }) {
       // Assignment filter
       if(leadAssignF==='assigned') q=q.not('assigned_to','is',null)
       else if(leadAssignF==='unassigned') q=q.is('assigned_to',null)
+      // Reassigned = the copies reassignLeads creates for the new agent (the rows showing "↩ from").
+      else if(leadAssignF==='reassigned') q=q.eq('assignment_type','transfer').not('previous_agent_name','is',null)
       return q
     }
     const sortLeadsDesc=rows=>rows.sort((a,b)=>a.created_at===b.created_at?(a.id<b.id?1:a.id>b.id?-1:0):((a.created_at||'')<(b.created_at||'')?1:-1))
@@ -6874,6 +6876,7 @@ export default function Dashboard({ session }) {
                   <option value='all'>Assignment: All</option>
                   <option value='assigned'>Assigned</option>
                   <option value='unassigned'>Unassigned</option>
+                  <option value='reassigned'>Reassigned</option>
                 </select>
                 <div style={{position:'relative'}} ref={sheetDropRef}>
                   <button type='button' onClick={()=>setSheetDropOpen(o=>!o)} className='form-input' style={{width:'auto',fontSize:13,cursor:'pointer',borderColor:sheetDropOpen?'#185FA5':undefined}}>{selectedSheets.length===0?'Sheet No.':`Sheet No. (${selectedSheets.length})`} ▾</button>
