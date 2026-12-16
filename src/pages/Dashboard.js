@@ -8261,7 +8261,8 @@ export default function Dashboard({ session }) {
               <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Notes (newest first)</div>
               <NotesHistory notes={viewLead.notes}/>
             </div>
-            {viewLead.previous_notes&&String(viewLead.previous_notes).trim()&&(
+            {/* Only when the previous agent's notes aren't already part of this lead's notes (a reassign copies them over). */}
+            {(()=>{ const prev=String(viewLead.previous_notes||'').trim(); return !!prev&&!String(viewLead.notes||'').includes(prev) })()&&(
               <div style={{gridColumn:'1 / -1'}}>
                 <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Previous agent notes{viewLead.previous_agent_name?' ('+viewLead.previous_agent_name+')':''}</div>
                 <NotesHistory notes={viewLead.previous_notes}/>
