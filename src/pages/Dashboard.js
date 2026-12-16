@@ -5745,6 +5745,30 @@ const ADMIN_IMPORT_KEY='cv_admin_import_v1'
 const ADMIN_ASSIGN_FILTER_KEY='cv_admin_assign_filter_v1'
 // Whole days since a timestamp (Admin All Leads: "Unassigned · N days", export "Days Since Assigned").
 const daysSince=v=>Math.max(0,Math.floor((Date.now()-new Date(v).getTime())/864e5))
+// Agent notes are appended to leads.notes as "[15/Dec/2026 17:40 - Nithya H (Callback)]: text"
+// (text can span lines). Returns [{when, who, text}] oldest first; text without a header is one entry.
+const NOTE_HEAD=/^\[([^\]\n]+?) - ([^\]\n]+?)\]:[ \t]?/
+const parseNoteEntries=notes=>{
+  const s=(notes||'').trim()
+  if(!s) return []
+  return s.split(/\n(?=\[[^\]\n]+ - [^\]\n]+\]:)/).map(chunk=>{
+    const m=chunk.match(NOTE_HEAD)
+    return m?{when:m[1].trim(),who:m[2].trim(),text:chunk.slice(m[0].length).trim()}:{when:'',who:'',text:chunk.trim()}
+  }).filter(e=>e.text||e.who)
+}
+const noteHeader=e=>[e.who,e.when].filter(Boolean).join(' · ')
+const lastNoteText=notes=>{ const e=parseNoteEntries(notes).pop(); return e?(noteHeader(e)?noteHeader(e)+': ':'')+e.text:'' }
+// Newest-first notes history for the admin lead modal.
+const NotesHistory=({notes})=>{
+  const entries=parseNoteEntries(notes).reverse()
+  if(!entries.length) return <div style={{fontSize:13.5,color:'#334155'}}>—</div>
+  return entries.map((e,i)=>(
+    <div key={i} style={{padding:'7px 0',borderBottom:i<entries.length-1?'1px solid #F1F5F9':'none'}}>
+      {noteHeader(e)&&<div style={{fontSize:11.5,fontWeight:600,color:'#64748B',marginBottom:2}}>{noteHeader(e)}</div>}
+      <div style={{fontSize:13.5,color:'#334155',whiteSpace:'pre-wrap',lineHeight:1.5}}>{e.text||'—'}</div>
+    </div>
+  ))
+}
 const adminImportStore=(()=>{
   let state={}
   try{ state=JSON.parse(sessionStorage.getItem(ADMIN_IMPORT_KEY)||'{}')||{} }catch(e){ state={} }
@@ -6145,7 +6169,7 @@ export default function Dashboard({ session }) {
     }
 
     const LEAD_PAGE_SIZE=100
-    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number,previous_agent_name,previous_status,assignment_type,assigned_at,assigned_by,last_called_at'
+    const LEAD_TABLE_COLUMNS='id,full_name,mobile,status,assigned_to,assigned_to_name,loan_amount,login_amount,disbursed_amount,created_at,mirror_agents,mirror_agent_statuses,sheet_number,previous_agent_name,previous_status,assignment_type,assigned_at,assigned_by,last_called_at,notes'
     const pgQuote=v=>'"'+String(v).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"'
     // Applies the All Leads filters to a leads query, matching the old in-browser filter.
     const applyLeadFilters=q=>{
@@ -6489,7 +6513,7 @@ export default function Dashboard({ session }) {
         ;(oblRes.data||[]).forEach(o=>{ if(!oblMap[o.lead_id])oblMap[o.lead_id]=[]; oblMap[o.lead_id].push(o) })
         ;(taskRes.data||[]).forEach(t=>{ taskMap[t.lead_id]=t })
 
-        const headers=['Lead Name','Mobile','City','Sheet No.','Loan Amount','Current Stage','Last Disposition','Last Call Date','No. of Calls','Agent Notes','Monthly Salary','Company','Total EMI','FOIR %','Eligible Loan Amount','Obligations Summary','Callback Scheduled','Assigned Agent','Assigned On','Days Since Assigned','Last Dialled']
+        const headers=['Lead Name','Mobile','City','Sheet No.','Loan Amount','Current Stage','Last Disposition','Last Call Date','No. of Calls','Agent Notes','Monthly Salary','Company','Total EMI','FOIR %','Eligible Loan Amount','Obligations Summary','Callback Scheduled','Assigned Agent','Assigned On','Days Since Assigned','Last Dialled','Last Note']
         const fmtExportAt=v=>v?new Date(v).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):''
         const rows=leadsToExport.map(l=>{
           const calls=callMap[l.id]||[]
@@ -6510,7 +6534,8 @@ export default function Dashboard({ session }) {
             oblSummary,cbDate,agent?.full_name||'Unassigned',
             fmtExportAt(l.assigned_at),
             l.assigned_at?daysSince(l.assigned_at):'',
-            fmtExportAt(l.last_called_at)
+            fmtExportAt(l.last_called_at),
+            lastNoteText(l.notes).replace(/\n/g,' | ')
           ]
         })
         const dd=new Date().toLocaleDateString('en-IN',{timeZone:IST_TZ}).replace(/\//g,'-')
@@ -6971,14 +6996,15 @@ export default function Dashboard({ session }) {
                 <div style={{overflowX:'auto'}}>
                   <table style={{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}}><thead><tr>
 <th style={{width:32,padding:'8px 6px',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1}}><input type='checkbox' checked={allLdSel} onChange={()=>{ const next=new Set(selected); allLdSel?filteredLeads.forEach(l=>next.delete(l.id)):filteredLeads.forEach(l=>next.add(l.id)); setSelected(next) }}/></th>
-{[['Name',130],['Mobile',105],['Status',120],['Agent',210],['Loan Amt',90],['Actions',180],['Date',90]].map(([h,w])=><th key={h} style={{width:w,padding:'8px 6px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',whiteSpace:'nowrap',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1,overflow:'hidden'}}>{h}</th>)}
+{[['Name',130],['Mobile',105],['Status',120],['Agent',210],['Last Note',230],['Loan Amt',90],['Actions',180],['Date',90]].map(([h,w])=><th key={h} style={{width:w,padding:'8px 6px',textAlign:'left',fontSize:10.5,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',whiteSpace:'nowrap',background:'#F8FAFC',borderBottom:'1px solid #E2E8F0',position:'sticky',top:0,zIndex:1,overflow:'hidden'}}>{h}</th>)}
 </tr></thead>
-                  <tbody>{filteredLeads.length===0?(<tr><td colSpan={8}><div className='empty-state'><h3>No leads found</h3></div></td></tr>):filteredLeads.map(l=>{ const agent=usersById[l.assigned_to]; const isMirrorRow=l._isMirrorRow||(leadAgentF!=='All'&&l.assigned_to!==leadAgentF&&Array.isArray(l.mirror_agents)&&l.mirror_agents.includes(leadAgentF)); const mirrorAgentId=l._mirrorAgentId||(leadAgentF!=='All'?leadAgentF:null); const displayStatus=isMirrorRow&&mirrorAgentId?((l.mirror_agent_statuses||{})[mirrorAgentId]||l.status):l.status; const ss=apStageStyle(displayStatus); const isDup=dupLeadIds.has(l.id); const rowBg=selected.has(l.id)?'#EFF6FF':isDup?'#FFF7ED':'white'; return(<tr key={l.id+(l._mirrorAgentId||'')} style={{background:rowBg,borderBottom:'1px solid #F1F5F9'}} onMouseEnter={e=>{if(!selected.has(l.id))e.currentTarget.style.background='#F8FAFC'}} onMouseLeave={e=>{if(!selected.has(l.id))e.currentTarget.style.background=rowBg}}>
+                  <tbody>{filteredLeads.length===0?(<tr><td colSpan={9}><div className='empty-state'><h3>No leads found</h3></div></td></tr>):filteredLeads.map(l=>{ const agent=usersById[l.assigned_to]; const isMirrorRow=l._isMirrorRow||(leadAgentF!=='All'&&l.assigned_to!==leadAgentF&&Array.isArray(l.mirror_agents)&&l.mirror_agents.includes(leadAgentF)); const mirrorAgentId=l._mirrorAgentId||(leadAgentF!=='All'?leadAgentF:null); const displayStatus=isMirrorRow&&mirrorAgentId?((l.mirror_agent_statuses||{})[mirrorAgentId]||l.status):l.status; const ss=apStageStyle(displayStatus); const isDup=dupLeadIds.has(l.id); const rowBg=selected.has(l.id)?'#EFF6FF':isDup?'#FFF7ED':'white'; return(<tr key={l.id+(l._mirrorAgentId||'')} style={{background:rowBg,borderBottom:'1px solid #F1F5F9'}} onMouseEnter={e=>{if(!selected.has(l.id))e.currentTarget.style.background='#F8FAFC'}} onMouseLeave={e=>{if(!selected.has(l.id))e.currentTarget.style.background=rowBg}}>
 <td style={{padding:'8px 6px',verticalAlign:'middle'}}><input type='checkbox' checked={selected.has(l.id)} onChange={()=>{ const n=new Set(selected); n.has(l.id)?n.delete(l.id):n.add(l.id); setSelected(n) }}/></td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',overflow:'hidden'}}><div style={{fontWeight:600,fontSize:12,color:'#1E293B',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={l.full_name||''}>{l.full_name||'—'}</div>{isDup&&<span style={{display:'inline-block',marginTop:2,padding:'1px 5px',borderRadius:8,background:'#FEF3C7',color:'#92400E',fontSize:9,fontWeight:700}}>⚠️ DUP</span>}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',fontVariantNumeric:'tabular-nums',whiteSpace:'nowrap'}}>{l.mobile||'—'}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',whiteSpace:'nowrap'}}><span style={{display:'inline-block',background:ss.bg,color:ss.color,padding:'3px 7px',borderRadius:5,fontSize:10.5,fontWeight:600,border:'1px solid '+ss.color+'33',lineHeight:1.3}}>{displayStatus||'New'}</span></td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#475569',overflow:'hidden',whiteSpace:'nowrap'}} title={agent?.full_name||''}><div style={{overflow:'hidden',textOverflow:'ellipsis'}}>{isMirrorRow?(usersById[l._mirrorAgentId||leadAgentF]?.full_name||agent?.full_name):(agent?.full_name||<span style={{color:'#CBD5E1'}}>Unassigned</span>)}</div>{!isMirrorRow&&(l.assigned_to?(l.assigned_at&&<div style={{fontSize:9.5,color:'#94A3B8',marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'Assigned '+fmtShortAt(l.assigned_at)}</div>):(l.created_at&&<div style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2}}>{'Unassigned · '+daysSince(l.created_at)+' day'+(daysSince(l.created_at)===1?'':'s')}</div>))}{isMirrorRow&&<span style={{display:'inline-block',fontSize:9,background:'#EFF6FF',color:'#1D4ED8',padding:'1px 5px',borderRadius:4,fontWeight:700,marginTop:2}}>MIRROR</span>}{!isMirrorRow&&l.assignment_type==='transfer'&&l.previous_agent_name&&<div title={'Reassigned from '+l.previous_agent_name+(l.assigned_at?' on '+fmtAssignedAt(l.assigned_at):'')+(l.previous_status?' · their stage: '+l.previous_status:'')} style={{fontSize:9.5,color:'#B45309',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'↩ from '}{l.previous_agent_name}{l.assigned_at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(l.assigned_at)}</span>:null}</div>}{!isMirrorRow&&reassignTrail[l.id]&&<div title={'Reassigned to: '+reassignTrail[l.id].map(t=>t.name+(t.at?' ('+fmtAssignedAt(t.at)+')':'')).join(', ')} style={{fontSize:9.5,color:'#15803D',fontWeight:600,marginTop:2,overflow:'hidden',textOverflow:'ellipsis'}}>{'→ to '}{reassignTrail[l.id][0].name}{reassignTrail[l.id].length>1?' +'+(reassignTrail[l.id].length-1):''}{reassignTrail[l.id][0].at?<span style={{color:'#94A3B8',fontWeight:500}}>{' · '+fmtShortAt(reassignTrail[l.id][0].at)}</span>:null}</div>}</td>
+<td style={{padding:'8px 6px',verticalAlign:'middle',overflow:'hidden'}}>{(()=>{ const e=parseNoteEntries(l.notes).pop(); if(!e) return <span style={{color:'#CBD5E1',fontSize:11.5}}>—</span>; const h=noteHeader(e); return <div onClick={()=>openLeadView(l)} title={(h?h+': ':'')+e.text} style={{cursor:'pointer',lineHeight:1.35}}>{h&&<div style={{fontSize:10,fontWeight:600,color:'#64748B',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{h}</div>}<div style={{fontSize:11,color:'#475569',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{e.text.length>60?e.text.slice(0,60).trimEnd()+'…':e.text}</div></div> })()}</td>
 <td style={{padding:'8px 6px',verticalAlign:'middle',fontSize:11.5,color:'#1E293B',fontWeight:500,whiteSpace:'nowrap'}}>{l.loan_amount?'₹'+Number(l.loan_amount).toLocaleString('en-IN'):<span style={{color:'#CBD5E1'}}>—</span>}</td>
 
 
@@ -8232,9 +8258,15 @@ export default function Dashboard({ session }) {
               </div>
             ))}
             <div style={{gridColumn:'1 / -1'}}>
-              <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Notes</div>
-              <div style={{fontSize:13.5,color:'#334155',whiteSpace:'pre-wrap',lineHeight:1.5}}>{viewLead.notes||'—'}</div>
+              <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Notes (newest first)</div>
+              <NotesHistory notes={viewLead.notes}/>
             </div>
+            {viewLead.previous_notes&&String(viewLead.previous_notes).trim()&&(
+              <div style={{gridColumn:'1 / -1'}}>
+                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Previous agent notes{viewLead.previous_agent_name?' ('+viewLead.previous_agent_name+')':''}</div>
+                <NotesHistory notes={viewLead.previous_notes}/>
+              </div>
+            )}
             {(adminObligations[viewLead.id]||[]).length>0&&(
               <div style={{gridColumn:'1 / -1'}}>
                 <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Obligations</div>
