@@ -6010,6 +6010,8 @@ export default function Dashboard({ session }) {
     const [reassignTrail,setReassignTrail]=useState({}) // original lead id -> [{name,at}] it was reassigned to
     const [lastReassign,setLastReassign]=useState(null) // summary banner of the latest reassign/mirror
     const [adminObligations,setAdminObligations]=useState({})
+    const [viewCalls,setViewCalls]=useState({})
+    const [viewTasks,setViewTasks]=useState({})
     const [selected,setSelected]           =useState(new Set())
     const [assignTo,setAssignTo]           =useState('')
     const [assigning,setAssigning]         =useState(false)
@@ -6136,6 +6138,15 @@ export default function Dashboard({ session }) {
       return()=>{ supabase.removeChannel(sub); clearInterval(poll); clearTimeout(debounceTimer); document.removeEventListener('visibilitychange',onVis) }
     },[])
 
+    // Call history + callback tasks for the admin lead view (always refetched so new calls show).
+    useEffect(()=>{
+      if(!viewLead) return
+      const id=viewLead.id
+      supabase.from('calls').select('id,agent_id,call_outcome,call_status,duration,notes,created_at').eq('lead_id',id).order('created_at',{ascending:false})
+        .then(({data,error})=>{ if(error){ console.error('[AdminPanel] lead calls failed',error); showApToast('Could not load calls: '+error.message,'error') } setViewCalls(prev=>({...prev,[id]:data||[]})) })
+      supabase.from('tasks').select('id,title,status,due_date').eq('lead_id',id).order('due_date',{ascending:false})
+        .then(({data,error})=>{ if(error) console.error('[AdminPanel] lead tasks failed',error); setViewTasks(prev=>({...prev,[id]:data||[]})) })
+    },[viewLead?.id])
     useEffect(()=>{
       if(!viewLead) return
       if(adminObligations[viewLead.id]) return
@@ -7202,6 +7213,107 @@ export default function Dashboard({ session }) {
             </div>
           )}
         </div>
+    {viewLead&&(
+      <div onClick={()=>setViewLead(null)} style={{position:'fixed',inset:0,background:'rgba(15,23,42,0.55)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999,padding:16}}>
+        <div onClick={e=>e.stopPropagation()} style={{background:'white',borderRadius:14,width:'100%',maxWidth:520,maxHeight:'85vh',overflowY:'auto',boxShadow:'0 20px 50px rgba(0,0,0,0.25)'}}>
+          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'18px 22px',borderBottom:'1px solid #EEF2F6'}}>
+            <div>
+              <div style={{fontSize:17,fontWeight:700,color:'##0F172A'}}>{viewLead.full_name||'—'}</div>
+              <div style={{fontSize:13,color:'#64748B'}}>{viewLead.mobile||'—'}</div>
+            </div>
+            <button onClick={()=>setViewLead(null)} style={{border:'none',background:'#F1F5F9',width:32,height:32,borderRadius:8,cursor:'pointer',fontSize:18,color:'#475569'}}>×</button>
+          </div>
+          <div style={{padding:'18px 22px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:'14px 18px'}}>
+            {[
+              ['Status',viewLead.status||'—'],
+              ['Previous Status',viewLead.previous_status||'—'],
+              ['Previous Agent',viewLead.previous_agent_name||'—'],
+              ['Last Action Date',viewLead.assigned_at?new Date(viewLead.assigned_at).toLocaleDateString('en-IN',{timeZone:IST_TZ,day:'2-digit',month:'short',year:'numeric'}):'--'],
+              ['Sheet No.',viewLead.sheet_number||'—'],
+              ['City',viewLead.city||'—'],
+              ['Loan Amount',viewLead.loan_amount?'₹'+Number(viewLead.loan_amount).toLocaleString('en-IN'):'—'],
+              ['Monthly Salary',viewLead.monthly_salary?'₹'+Number(viewLead.monthly_salary).toLocaleString('en-IN'):'—'],
+              ['Company',viewLead.company_name||'—'],
+              ['Application ID',viewLead.application_id||'—'],
+              ['Date',viewLead.created_at?new Date(viewLead.created_at).toLocaleDateString('en-IN',{timeZone:IST_TZ}):'—'],
+            ].map(([k,v])=>(
+              <div key={k}>
+                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>{k}</div>
+                <div style={{fontSize:14,color:'#1E293B',fontWeight:500}}>{v}</div>
+              </div>
+            ))}
+            <div style={{gridColumn:'1 / -1'}}>
+              <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Notes (newest first)</div>
+              <NotesHistory notes={viewLead.notes}/>
+            </div>
+            {/* Only when the previous agent's notes aren't already part of this lead's notes (a reassign copies them over). */}
+            {(()=>{ const prev=String(viewLead.previous_notes||'').trim(); return !!prev&&!String(viewLead.notes||'').includes(prev) })()&&(
+              <div style={{gridColumn:'1 / -1'}}>
+                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Previous agent notes{viewLead.previous_agent_name?' ('+viewLead.previous_agent_name+')':''}</div>
+                <NotesHistory notes={viewLead.previous_notes}/>
+              </div>
+            )}
+            {(adminObligations[viewLead.id]||[]).length>0&&(
+              <div style={{gridColumn:'1 / -1'}}>
+                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Obligations</div>
+                {(adminObligations[viewLead.id]||[]).map((o,i)=>(
+                  <div key={i} style={{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:'1px solid #F1F5F9',fontSize:13,color:'#334155'}}>
+                    <span>{o.bank_name||'—'} {o.loan_type?'('+o.loan_type+')':''}</span>
+                    <span style={{fontWeight:600}}>{Number(o.emi_amount||0).toLocaleString('en-IN')}/mo</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div style={{gridColumn:'1 / -1'}}>
+              <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Call History{viewCalls[viewLead.id]?' ('+viewCalls[viewLead.id].length+')':''}</div>
+              {!viewCalls[viewLead.id]?<div style={{fontSize:13,color:'#94A3B8'}}>Loading…</div>
+                :viewCalls[viewLead.id].length===0?<div style={{fontSize:13.5,color:'#334155'}}>No calls logged</div>
+                :viewCalls[viewLead.id].map((c,i)=>(
+                  <div key={c.id||i} style={{padding:'7px 0',borderBottom:'1px solid #F1F5F9'}}>
+                    <div style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:12,color:'#64748B',fontWeight:600}}>
+                      <span>{(users.find(u=>u.id===c.agent_id)||{}).full_name||'Unknown agent'}{c.call_outcome||c.call_status?' · '+(c.call_outcome||c.call_status):''}{c.duration?' · '+c.duration+'s':''}</span>
+                      <span>{c.created_at?new Date(c.created_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):'—'}</span>
+                    </div>
+                    {c.notes&&<div style={{fontSize:13.5,color:'#334155',whiteSpace:'pre-wrap',lineHeight:1.5,marginTop:2}}>{c.notes}</div>}
+                  </div>
+                ))}
+            </div>
+            {(viewTasks[viewLead.id]||[]).length>0&&(
+              <div style={{gridColumn:'1 / -1'}}>
+                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Callbacks / Tasks</div>
+                {viewTasks[viewLead.id].map((t,i)=>(
+                  <div key={t.id||i} style={{display:'flex',justifyContent:'space-between',gap:8,padding:'6px 0',borderBottom:'1px solid #F1F5F9',fontSize:13,color:'#334155'}}>
+                    <span>{t.title||'Task'}</span>
+                    <span style={{fontWeight:600,color:t.status==='Completed'?'#15803d':'#b45309'}}>
+                      {t.due_date?new Date(t.due_date).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):'—'} · {t.status||'—'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {(()=>{
+              const reassignments=activityFull
+                .filter(a=>a.lead_id===viewLead.id&&a.action==='Reassigned')
+                .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))
+              return reassignments.length>0&&(
+                <div style={{gridColumn:'1 / -1'}}>
+                  <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Reassignment History</div>
+                  {reassignments.map((a,i)=>(
+                    <div key={a.id||i} style={{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:'1px solid #F1F5F9',fontSize:13,color:'#334155'}}>
+                      <span>{a.previous_agent_name||'—'} → {a.assigned_to_name||'—'}</span>
+                      <span style={{fontWeight:600}}>
+                        {a.created_at?new Date(a.created_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):'—'}
+                        {a.assigned_by_name?' by '+a.assigned_by_name:''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )
+            })()}
+          </div>
+        </div>
+      </div>
+    )}
       </div>
     )
   }
@@ -8228,80 +8340,6 @@ export default function Dashboard({ session }) {
           </div>
         </div>
       </div>
-    {viewLead&&(
-      <div onClick={()=>setViewLead(null)} style={{position:'fixed',inset:0,background:'rgba(15,23,42,0.55)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:9999,padding:16}}>
-        <div onClick={e=>e.stopPropagation()} style={{background:'white',borderRadius:14,width:'100%',maxWidth:520,maxHeight:'85vh',overflowY:'auto',boxShadow:'0 20px 50px rgba(0,0,0,0.25)'}}>
-          <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',padding:'18px 22px',borderBottom:'1px solid #EEF2F6'}}>
-            <div>
-              <div style={{fontSize:17,fontWeight:700,color:'##0F172A'}}>{viewLead.full_name||'—'}</div>
-              <div style={{fontSize:13,color:'#64748B'}}>{viewLead.mobile||'—'}</div>
-            </div>
-            <button onClick={()=>setViewLead(null)} style={{border:'none',background:'#F1F5F9',width:32,height:32,borderRadius:8,cursor:'pointer',fontSize:18,color:'#475569'}}>×</button>
-          </div>
-          <div style={{padding:'18px 22px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:'14px 18px'}}>
-            {[
-              ['Status',viewLead.status||'—'],
-              ['Previous Status',viewLead.previous_status||'—'],
-              ['Previous Agent',viewLead.previous_agent_name||'—'],
-              ['Last Action Date',viewLead.assigned_at?new Date(viewLead.assigned_at).toLocaleDateString('en-IN',{timeZone:IST_TZ,day:'2-digit',month:'short',year:'numeric'}):'--'],
-              ['Sheet No.',viewLead.sheet_number||'—'],
-              ['City',viewLead.city||'—'],
-              ['Loan Amount',viewLead.loan_amount?'₹'+Number(viewLead.loan_amount).toLocaleString('en-IN'):'—'],
-              ['Monthly Salary',viewLead.monthly_salary?'₹'+Number(viewLead.monthly_salary).toLocaleString('en-IN'):'—'],
-              ['Company',viewLead.company_name||'—'],
-              ['Application ID',viewLead.application_id||'—'],
-              ['Date',viewLead.created_at?new Date(viewLead.created_at).toLocaleDateString('en-IN',{timeZone:IST_TZ}):'—'],
-            ].map(([k,v])=>(
-              <div key={k}>
-                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>{k}</div>
-                <div style={{fontSize:14,color:'#1E293B',fontWeight:500}}>{v}</div>
-              </div>
-            ))}
-            <div style={{gridColumn:'1 / -1'}}>
-              <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Notes (newest first)</div>
-              <NotesHistory notes={viewLead.notes}/>
-            </div>
-            {/* Only when the previous agent's notes aren't already part of this lead's notes (a reassign copies them over). */}
-            {(()=>{ const prev=String(viewLead.previous_notes||'').trim(); return !!prev&&!String(viewLead.notes||'').includes(prev) })()&&(
-              <div style={{gridColumn:'1 / -1'}}>
-                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:3}}>Previous agent notes{viewLead.previous_agent_name?' ('+viewLead.previous_agent_name+')':''}</div>
-                <NotesHistory notes={viewLead.previous_notes}/>
-              </div>
-            )}
-            {(adminObligations[viewLead.id]||[]).length>0&&(
-              <div style={{gridColumn:'1 / -1'}}>
-                <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Obligations</div>
-                {(adminObligations[viewLead.id]||[]).map((o,i)=>(
-                  <div key={i} style={{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:'1px solid #F1F5F9',fontSize:13,color:'#334155'}}>
-                    <span>{o.bank_name||'—'} {o.loan_type?'('+o.loan_type+')':''}</span>
-                    <span style={{fontWeight:600}}>{Number(o.emi_amount||0).toLocaleString('en-IN')}/mo</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            {(()=>{
-              const reassignments=activityFull
-                .filter(a=>a.lead_id===viewLead.id&&a.action==='Reassigned')
-                .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at))
-              return reassignments.length>0&&(
-                <div style={{gridColumn:'1 / -1'}}>
-                  <div style={{fontSize:11,fontWeight:600,color:'#94A3B8',textTransform:'uppercase',letterSpacing:'0.04em',marginBottom:6}}>Reassignment History</div>
-                  {reassignments.map((a,i)=>(
-                    <div key={a.id||i} style={{display:'flex',justifyContent:'space-between',padding:'6px 0',borderBottom:'1px solid #F1F5F9',fontSize:13,color:'#334155'}}>
-                      <span>{a.previous_agent_name||'—'} → {a.assigned_to_name||'—'}</span>
-                      <span style={{fontWeight:600}}>
-                        {a.created_at?new Date(a.created_at).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:IST_TZ}):'—'}
-                        {a.assigned_by_name?' by '+a.assigned_by_name:''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )
-            })()}
-          </div>
-        </div>
-      </div>
-    )}
     </div>
     )
   }
