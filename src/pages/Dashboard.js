@@ -6367,9 +6367,19 @@ export default function Dashboard({ session }) {
       const agent=users.find(u=>u.id===targetAgentId)
       const logEntries=[]
       let obligationsFailed=false
-      const{data:existing}=await supabase.from('leads').select('mobile').or(`assigned_to.eq.${targetAgentId},mirror_agents.cs.{${targetAgentId}}`)
-      const existingMobiles=new Set((existing||[]).map(l=>l.mobile).filter(Boolean))
+      // Which of THESE numbers does the target agent already have? Checked only for the batch's own
+      // mobiles (200 at a time) — the old "every lead of the agent" query was capped at 1000 rows,
+      // so agents with more leads than that hit leads_unique_agent_mobile mid-batch.
+      const existingMobiles=new Set()
+      const batchMobiles=[...new Set(leadsArr.map(l=>l.mobile).filter(Boolean))]
+      for(let i=0;i<batchMobiles.length;i+=200){
+        const{data:existing,error:exErr}=await supabase.from('leads').select('mobile').in('mobile',batchMobiles.slice(i,i+200)).or(`assigned_to.eq.${targetAgentId},mirror_agents.cs.{${targetAgentId}}`)
+        if(exErr) return {error:exErr}
+        ;(existing||[]).forEach(l=>{ if(l.mobile) existingMobiles.add(l.mobile) })
+      }
       const skipped=[]
+      let fatalError=null
+      const isDupErr=e=>e&&(e.code==='23505'||/leads_unique_agent_mobile/.test(e.message||''))
       for(const lead of leadsArr){
         const originalAgent=lead.assigned_to
         if(lead.mobile&&existingMobiles.has(lead.mobile)){
@@ -6382,7 +6392,8 @@ export default function Dashboard({ session }) {
           const newMirrors=[...new Set([...currentMirrors,originalAgent].filter(Boolean))]
           const newMirrorStatuses={...(lead.mirror_agent_statuses||{})}; if(originalAgent) newMirrorStatuses[originalAgent]=lead.status
           const{error}=await supabase.from('leads').update({assigned_to:targetAgentId,mirror_agents:newMirrors,mirror_agent_statuses:newMirrorStatuses,assignment_type:'mirror',assigned_at:new Date().toISOString()}).eq('id',lead.id)
-          if(error) return {error}
+          if(isDupErr(error)){ skipped.push(lead); continue }
+          if(error){ fatalError=error; break }
           logEntries.push({lead_id:lead.id,lead_name:lead.full_name||'',action:'Mirror Assigned',assigned_to:targetAgentId,assigned_to_name:agent?.full_name||'',assigned_by:profile?.id||null,assigned_by_name:profile?.full_name||'Admin',previous_agent_id:originalAgent||null,previous_agent_name:users.find(u=>u.id===originalAgent)?.full_name||null})
         } else {
           const previousAgentName=users.find(u=>u.id===originalAgent)?.full_name||lead.assigned_to_name||null
@@ -6446,7 +6457,9 @@ export default function Dashboard({ session }) {
             created_at: now
           }
           const{data:inserted,error}=await supabase.from('leads').insert([clonedLead]).select().single()
-          if(error) return {error}
+          // Already has this number (e.g. added since the check above) — skip it, keep going.
+          if(isDupErr(error)){ skipped.push(lead); continue }
+          if(error){ fatalError=error; break }
           const{data:sourceObligations}=await supabase.from('loan_obligations').select('*').eq('lead_id',lead.id)
           if(sourceObligations&&sourceObligations.length){
             const obNow=toDbTimestamp(nowIST())
@@ -6496,7 +6509,7 @@ export default function Dashboard({ session }) {
         logEntries.forEach(e=>{ const k=e.previous_agent_name||'Unassigned'; fromCounts[k]=(fromCounts[k]||0)+1 })
         setLastReassign({type,toName:agent?.full_name||'agent',count:logEntries.length,skipped:skipped.length,from:Object.entries(fromCounts).sort((a,b)=>b[1]-a[1]),at:new Date(),by:profile?.full_name||'Admin'})
       }
-      return {error:null,obligationsFailed,skipped}
+      return {error:fatalError,obligationsFailed,skipped,done:logEntries.length}
     }
 
     const doReassignLead=async()=>{
