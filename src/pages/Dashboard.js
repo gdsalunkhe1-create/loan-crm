@@ -5967,7 +5967,7 @@ export default function Dashboard({ session }) {
   // scope:'local' — end only this device's session. The default ('global') also
   // revokes the agent's sessions on every other tab/device, leaving them with a
   // still-unexpired token whose session no longer exists.
-  const handleLogout=async()=>{ await supabase.auth.signOut({ scope: 'local' }) }
+  const handleLogout=async()=>{ try{ sessionStorage.removeItem(AP_STATE_KEY) }catch(e){} Object.keys(_apStore).forEach(k=>{ delete _apStore[k] }); await supabase.auth.signOut({ scope: 'local' }) }
   const role=(profile?.role||'').toLowerCase().trim()||'agent'
   // Motor insurance users live entirely inside the Motor Insurance section (no loan data/popups)
   const isMotorUser=MOTOR_ROLES.includes(role)
