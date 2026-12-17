@@ -5752,10 +5752,26 @@ const ADMIN_ASSIGN_FILTER_KEY='cv_admin_assign_filter_v1'
 // Admin Panel is declared inside Dashboard, so any Dashboard re-render (opening a lead view, the
 // disbursal pop-up, settings/stats loading) remounts it and used to wipe the All Leads filters,
 // ticked rows and page. This module-level store keeps them until a full page refresh or Clear.
-const _apStore={}
+// Saved to sessionStorage (like the agent dashboard's filter bar), so the Admin Panel's filters,
+// ticked rows, page and tab survive a re-render, closing a lead view, switching pages and even a
+// page reload in the same tab. Cleared by the Clear button or by closing the tab/app.
+const AP_STATE_KEY='cv_admin_panel_state_v1'
+const AP_SKIP_SAVE=new Set(['adminLeads','leadTotal']) // big/derived: kept in memory only, refetched anyway
+const _apStore=(()=>{ try{ const raw=JSON.parse(sessionStorage.getItem(AP_STATE_KEY)||'{}')||{}; Object.keys(raw).forEach(k=>{ const v=raw[k]; if(v&&typeof v==='object'&&Array.isArray(v.__set)) raw[k]=new Set(v.__set) }); return raw }catch(e){ return {} } })()
+let _apSaveTimer=null
+function _apPersist(){
+  clearTimeout(_apSaveTimer)
+  _apSaveTimer=setTimeout(()=>{
+    try{
+      const out={}
+      Object.keys(_apStore).forEach(k=>{ if(AP_SKIP_SAVE.has(k)) return; const v=_apStore[k]; out[k]=v instanceof Set?{__set:[...v]}:v })
+      sessionStorage.setItem(AP_STATE_KEY,JSON.stringify(out))
+    }catch(e){ /* storage full/blocked — in-memory copy still works */ }
+  },200)
+}
 function useApState(key,initial){
   const [v,setV]=useState(()=>Object.prototype.hasOwnProperty.call(_apStore,key)?_apStore[key]:(typeof initial==='function'?initial():initial))
-  const set=useCallback(next=>setV(prev=>{ const nv=typeof next==='function'?next(prev):next; _apStore[key]=nv; return nv }),[key])
+  const set=useCallback(next=>setV(prev=>{ const nv=typeof next==='function'?next(prev):next; _apStore[key]=nv; _apPersist(); return nv }),[key])
   return [v,set]
 }
 // Whole days since a timestamp (Admin All Leads: "Unassigned · N days", export "Days Since Assigned").
@@ -6000,7 +6016,7 @@ export default function Dashboard({ session }) {
   ]
 
   const AdminPanel=()=>{
-    const [activeTab,_setActiveTab]        =useState(_apTab)
+    const [activeTab,_setActiveTab]        =useApState('activeTab',_apTab)
     const setActiveTab=(t)=>{_apTab=t;_setActiveTab(t)}
     const isMobile                         =typeof window!=='undefined'&&window.innerWidth<768
     const [users,setUsers]                 =useState([])
@@ -6015,8 +6031,8 @@ export default function Dashboard({ session }) {
     const [userForm,setUserForm]           =useState({full_name:'',email:'',mobile:'',role:'agent',team_leader_id:'',manager_id:'',department:''})
     const [dispForm,setDispForm]           =useState({label:'',color:'#185FA5'})
     const [sourceForm,setSourceForm]       =useState({name:''})
-    const [search,setSearch]               =useState('')
-    const [roleFilter,setRoleFilter]       =useState('all')
+    const [search,setSearch]               =useApState('search','')
+    const [roleFilter,setRoleFilter]       =useApState('roleFilter','all')
     const [resetEmail,setResetEmail]       =useState('')
     const [resetLoading,setResetLoading]   =useState(false)
     const [stats,setStats]                 =useState({total:0,active_agents:0,team_leaders:0,inactive:0})
@@ -6056,8 +6072,8 @@ export default function Dashboard({ session }) {
     const [amtDropOpen,setAmtDropOpen]     =useState(false)
     const amtDropRef                       =useRef(null)
     const [apToast,setApToast]             =useState(null)
-    const [actFdAgent,setActFdAgent]       =useState('')
-    const [actFdDate,setActFdDate]         =useState('')
+    const [actFdAgent,setActFdAgent]       =useApState('actFdAgent','')
+    const [actFdDate,setActFdDate]         =useApState('actFdDate','')
     const [activityFull,setActivityFull]   =useState([])
     const [adminStages,setAdminStages]     =useState([])
     const [stageForm,setStageForm]         =useState({name:'',color:'#3b82f6'})
