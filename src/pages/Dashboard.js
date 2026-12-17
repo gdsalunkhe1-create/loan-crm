@@ -2059,19 +2059,25 @@ function AgentDashboard({ userId }) {
     showToast('WhatsApp sent to '+lead.full_name)
   }
 
+  // Reload every time the Log Call modal OPENS, not only when a different lead is picked:
+  // callLogLead is never cleared on close, so re-dialling the same lead used to keep showing
+  // the outcomes from the first time it was opened (today's calls never appeared).
   useEffect(()=>{
-    if(!callLogLead?.id) return
-    const fetchPreviousOutcomes=async()=>{
-      const{data}=await supabase
+    if(!showCallLogModal||!callLogLead?.id) return
+    let cancelled=false
+    setPreviousOutcomes([])
+    ;(async()=>{
+      const{data,error}=await supabase
         .from('calls')
         .select('call_outcome, created_at')
         .eq('lead_id', callLogLead.id)
         .order('created_at',{ascending:false})
         .limit(5)
-      setPreviousOutcomes(data||[])
-    }
-    fetchPreviousOutcomes()
-  },[callLogLead?.id])
+      if(error) console.error('[LogCall] previous outcomes failed',error)
+      if(!cancelled) setPreviousOutcomes(data||[])
+    })()
+    return()=>{ cancelled=true }
+  },[showCallLogModal,callLogLead?.id])
 
   // Id of the lead whose Exotel click-to-call request is in flight (drives the
   // "Connecting…" label / disabled state on every Call button that uses handleCall).
@@ -5743,6 +5749,15 @@ let _apTab='overview'
 // as it was left and a running import keeps reporting progress/results into it.
 const ADMIN_IMPORT_KEY='cv_admin_import_v1'
 const ADMIN_ASSIGN_FILTER_KEY='cv_admin_assign_filter_v1'
+// Admin Panel is declared inside Dashboard, so any Dashboard re-render (opening a lead view, the
+// disbursal pop-up, settings/stats loading) remounts it and used to wipe the All Leads filters,
+// ticked rows and page. This module-level store keeps them until a full page refresh or Clear.
+const _apStore={}
+function useApState(key,initial){
+  const [v,setV]=useState(()=>Object.prototype.hasOwnProperty.call(_apStore,key)?_apStore[key]:(typeof initial==='function'?initial():initial))
+  const set=useCallback(next=>setV(prev=>{ const nv=typeof next==='function'?next(prev):next; _apStore[key]=nv; return nv }),[key])
+  return [v,set]
+}
 // Whole days since a timestamp (Admin All Leads: "Unassigned · N days", export "Days Since Assigned").
 const daysSince=v=>Math.max(0,Math.floor((Date.now()-new Date(v).getTime())/864e5))
 // Agent notes are appended to leads.notes as "[15/Dec/2026 17:40 - Nithya H (Callback)]: text"
@@ -5856,7 +5871,6 @@ export default function Dashboard({ session }) {
   const [allCalls,setAllCalls]     =useState([])
   const [allLeads,setAllLeads]     =useState([])
   const [sidebarOpen,setSidebarOpen]=useState(false)
-  const [viewLead,setViewLead]=useState(null)
   const isMobile=useIsMobile()
 
   // Small local currency formatter — mirrors AgentDashboard's fmtCompactCurrency, but that
@@ -6006,38 +6020,39 @@ export default function Dashboard({ session }) {
     const [resetEmail,setResetEmail]       =useState('')
     const [resetLoading,setResetLoading]   =useState(false)
     const [stats,setStats]                 =useState({total:0,active_agents:0,team_leaders:0,inactive:0})
-    const [adminLeads,setAdminLeads]       =useState([])
+    const [adminLeads,setAdminLeads]       =useApState('adminLeads',[])
     const [reassignTrail,setReassignTrail]=useState({}) // original lead id -> [{name,at}] it was reassigned to
-    const [lastReassign,setLastReassign]=useState(null) // summary banner of the latest reassign/mirror
+    const [lastReassign,setLastReassign]=useApState('lastReassign',null) // summary banner of the latest reassign/mirror
     const [adminObligations,setAdminObligations]=useState({})
+    const [viewLead,setViewLead]=useState(null) // local: opening/closing the view must not re-render Dashboard
     const [viewCalls,setViewCalls]=useState({})
     const [viewTasks,setViewTasks]=useState({})
-    const [selected,setSelected]           =useState(new Set())
-    const [assignTo,setAssignTo]           =useState('')
+    const [selected,setSelected]           =useApState('selected',()=>new Set())
+    const [assignTo,setAssignTo]           =useApState('assignTo','')
     const [assigning,setAssigning]         =useState(false)
     const [authUsers,setAuthUsers]         =useState([])
     const [settings,setSettings]           =useState({})
     const [editManualKey,setEditManualKey] =useState(null)
     const [editManualVal,setEditManualVal] =useState('')
     const [savingManual,setSavingManual]   =useState(false)
-    const [leadSearch,setLeadSearch]       =useState('')
-    const [leadStatusSet,setLeadStatusSet] =useState([])
+    const [leadSearch,setLeadSearch]       =useApState('leadSearch','')
+    const [leadStatusSet,setLeadStatusSet] =useApState('leadStatusSet',[])
     const [statusDropOpen,setStatusDropOpen]=useState(false)
     const statusDropOpenRef                =useRef(false)
     statusDropOpenRef.current = statusDropOpen
-    const [leadAgentF,setLeadAgentF]       =useState('All')
-    const [selectedSheets,setSelectedSheets]=useState([])
+    const [leadAgentF,setLeadAgentF]       =useApState('leadAgentF','All')
+    const [selectedSheets,setSelectedSheets]=useApState('selectedSheets',[])
     const [sheetDropOpen,setSheetDropOpen] =useState(false)
     const [sheetSearch,setSheetSearch]     =useState('')
     const sheetDropRef                     =useRef(null)
-    const [leadDateFrom,setLeadDateFrom]   =useState('')
-    const [leadDateTo,setLeadDateTo]       =useState('')
+    const [leadDateFrom,setLeadDateFrom]   =useApState('leadDateFrom','')
+    const [leadDateTo,setLeadDateTo]       =useApState('leadDateTo','')
     // Assignment filter: 'all' | 'assigned' | 'unassigned' | 'reassigned' | 'not_reassigned'. Any other
     // saved value (e.g. the removed 'never' / 'never3') falls back to 'all'.
-    const [leadAssignF,setLeadAssignF]     =useState(()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned','reassigned','not_reassigned'].includes(v)?v:'all' }catch{ return 'all' } })
+    const [leadAssignF,setLeadAssignF]     =useApState('leadAssignF',()=>{ try{ const v=sessionStorage.getItem(ADMIN_ASSIGN_FILTER_KEY); return ['assigned','unassigned','reassigned','not_reassigned'].includes(v)?v:'all' }catch{ return 'all' } })
     useEffect(()=>{ try{ sessionStorage.setItem(ADMIN_ASSIGN_FILTER_KEY,leadAssignF) }catch{} },[leadAssignF])
-    const [leadAmtMin,setLeadAmtMin]       =useState('')
-    const [leadAmtMax,setLeadAmtMax]       =useState('')
+    const [leadAmtMin,setLeadAmtMin]       =useApState('leadAmtMin','')
+    const [leadAmtMax,setLeadAmtMax]       =useApState('leadAmtMax','')
     const [amtDropOpen,setAmtDropOpen]     =useState(false)
     const amtDropRef                       =useRef(null)
     const [apToast,setApToast]             =useState(null)
@@ -6051,13 +6066,13 @@ export default function Dashboard({ session }) {
     const [reassignTo,setReassignTo]       =useState('')
     const [reassignType,setReassignType]   =useState('transfer')
     const [reassigning,setReassigning]     =useState(false)
-    const [showDupOnly,setShowDupOnly]     =useState(false)
+    const [showDupOnly,setShowDupOnly]     =useApState('showDupOnly',false)
     // All Leads is server-paginated: adminLeads holds only the current page,
     // and every filter below is applied inside the Supabase query.
-    const [leadPage,setLeadPage]           =useState(0)
-    const [leadTotal,setLeadTotal]         =useState(0)
+    const [leadPage,setLeadPage]           =useApState('leadPage',0)
+    const [leadTotal,setLeadTotal]         =useApState('leadTotal',0)
     const [leadsLoading,setLeadsLoading]   =useState(false)
-    const [leadSearchQ,setLeadSearchQ]     =useState('')
+    const [leadSearchQ,setLeadSearchQ]     =useApState('leadSearchQ','')
     const [dupLeadIds,setDupLeadIds]       =useState(()=>new Set())
     const [dupScanning,setDupScanning]     =useState(false)
     const [selectingAll,setSelectingAll]   =useState(false)
