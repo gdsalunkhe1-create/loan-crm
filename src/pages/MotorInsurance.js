@@ -59,6 +59,10 @@ const BTN_CALL = { display: 'inline-flex', alignItems: 'center', justifyContent:
 const BTN_ICON = (color, bg, border) => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, background: bg, color, border: `1px solid ${border}`, borderRadius: 8, cursor: 'pointer', padding: 0 })
 const BTN_VIEW = BTN_ICON('#185FA5', '#EFF6FF', '#BFDBFE')
 const BTN_WA = BTN_ICON('#15803d', '#F0FDF4', '#BBF7D0')
+const TH = { padding: '10px 12px', fontSize: 11, whiteSpace: 'nowrap' }
+const TD = { padding: '10px 12px', verticalAlign: 'middle' }
+const CLAMP1 = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const CLAMP2 = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }
 function useIsMobile() {
   const [m, setM] = useState(typeof window !== 'undefined' && window.innerWidth < 768)
   useEffect(() => { const h = () => setM(window.innerWidth < 768); window.addEventListener('resize', h); return () => window.removeEventListener('resize', h) }, [])
@@ -198,15 +202,6 @@ function vehicleAge(regDate, today = new Date()) {
   if (!yrs) return `${mo} mth${mo === 1 ? '' : 's'} old`
   return `${yrs} yr${yrs === 1 ? '' : 's'}${mo ? ` ${mo} mth${mo === 1 ? '' : 's'}` : ''} old`
 }
-function RegDateCell({ regDate }) {
-  if (!regDate) return <span style={{ color: '#94A3B8' }}>—</span>
-  return (
-    <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
-      <span style={{ fontWeight: 600, color: '#0f172a' }}>{fmtYmd(regDate)}</span>
-      <span style={{ fontSize: 11, color: '#64748B' }}>{vehicleAge(regDate)}</span>
-    </span>
-  )
-}
 function RenewalBadge({ lead }) {
   const r = effRenewal(lead)
   if (!r) return <span style={{ color: '#94A3B8' }}>—</span>
@@ -241,7 +236,7 @@ function StageSelect({ lead, onSaved, toast }) {
   }
   return (
     <select value={val} onChange={change} onClick={e => e.stopPropagation()}
-      style={{ background: st.bg, color: st.color, border: 'none', padding: '4px 8px', borderRadius: 20, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', outline: 'none', maxWidth: 170 }}>
+      style={{ background: st.bg, color: st.color, border: 'none', padding: '4px 8px', borderRadius: 20, fontSize: 11.5, fontWeight: 700, cursor: 'pointer', outline: 'none', maxWidth: 150, width: '100%' }}>
       {stageOptionsFor(val).map(o => <option key={o} value={o} style={{ background: 'white', color: '#111827' }}>{o}</option>)}
     </select>
   )
@@ -740,32 +735,49 @@ function LeadsTable({ isManager, userId, userName, templates = DEFAULT_MOTOR_WA,
         </div>
       ) : rows.length > 0 && (
         <div className="table-container" style={{ overflowX: 'auto' }}>
-          <table>
+          {/* Compact 6-column layout (7 with the manager's checkbox) so the whole row fits a laptop screen:
+              related fields are stacked in one cell instead of spread over separate columns. */}
+          <table style={{ width: '100%', tableLayout: 'auto' }}>
             <thead><tr>
-              {isManager && <th style={{ width: 30 }}><input type="checkbox" checked={allOnPage} onChange={togglePage} /></th>}
-              <th>Owner</th><th>Mobile</th><th>Vehicle</th><th>Reg No</th><th>Reg Date</th><th>Renewal Due</th><th>Stage</th><th>Last Disposition</th><th>Follow-up</th>
-              {isManager && <th>Agent</th>}
-              <th style={{ textAlign: 'right' }}>Actions</th>
+              {isManager && <th style={{ ...TH, width: 34 }}><input type="checkbox" checked={allOnPage} onChange={togglePage} /></th>}
+              <th style={TH}>Customer</th>
+              <th style={TH}>Vehicle</th>
+              <th style={TH}>Renewal</th>
+              <th style={TH}>Stage{isManager ? ' / Agent' : ''}</th>
+              <th style={TH}>Last call / Follow-up</th>
+              <th style={{ ...TH, textAlign: 'right' }}>Actions</th>
             </tr></thead>
             <tbody>
               {rows.map(r => {
                 const overdue = r.follow_up_at && new Date(r.follow_up_at) < now
                 return (
                   <tr key={r.id}>
-                    {isManager && <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
-                    <td style={{ fontWeight: 600, cursor: 'pointer', color: '#0f172a', minWidth: 170 }} onClick={() => setOpenLead(r)}>{r.owner_name || '—'}{isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', fontWeight: 400 }}>{r.batch_name}</div>}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{r.mobile || '—'}</td>
-                    <td style={{ minWidth: 170, maxWidth: 240 }} title={[r.make, r.model, r.variant].filter(Boolean).join(' · ')}><div style={{ fontWeight: 600, color: '#0f172a' }}>{vehicleLabel(r) || '—'}</div><div style={{ fontSize: 11.5, color: '#64748B' }}>{[r.fuel_type, r.seats ? r.seats + ' seats' : ''].filter(Boolean).join(' · ')}</div></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{r.reg_no || '—'}</td>
-                    <td><RegDateCell regDate={r.reg_date} /></td>
-                    <td><RenewalBadge lead={r} /></td>
-                    <td><StageSelect lead={r} toast={toast} /></td>
-                    <td style={{ fontSize: 12.5, color: '#475569' }}>{r.last_disposition || '—'}{r.last_called_at && <div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtDT(r.last_called_at)}</div>}</td>
-                    <td style={{ fontSize: 12, color: overdue ? '#DC2626' : '#475569', fontWeight: overdue ? 700 : 400, whiteSpace: 'nowrap' }}>{r.follow_up_at ? fmtDT(r.follow_up_at) : '—'}</td>
-                    {isManager && <td style={{ fontSize: 12.5 }}>{r.assigned_to_name || <span style={{ color: '#DC2626' }}>Unassigned</span>}</td>}
-                    <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    {isManager && <td style={TD}><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>}
+                    <td style={{ ...TD, cursor: 'pointer', minWidth: 150 }} onClick={() => setOpenLead(r)}>
+                      <div style={{ fontWeight: 600, color: '#0f172a', ...CLAMP2 }}>{r.owner_name || '—'}</div>
+                      <div style={{ fontSize: 12.5, color: '#475569', marginTop: 2 }}>{r.mobile || '—'}</div>
+                      {isManager && r.batch_name && <div style={{ fontSize: 11, color: '#94A3B8', ...CLAMP1 }}>{r.batch_name}</div>}
+                    </td>
+                    <td style={{ ...TD, minWidth: 170, maxWidth: 260 }} title={[r.make, r.model, r.variant].filter(Boolean).join(' · ')}>
+                      <div style={{ fontWeight: 600, color: '#0f172a', ...CLAMP2 }}>{vehicleLabel(r) || '—'}</div>
+                      <div style={{ fontSize: 12, color: '#475569', marginTop: 2, whiteSpace: 'nowrap' }}><b style={{ fontWeight: 600 }}>{r.reg_no || 'No reg no'}</b>{r.fuel_type ? ' · ' + r.fuel_type : ''}</div>
+                    </td>
+                    <td style={{ ...TD, whiteSpace: 'nowrap' }}>
+                      <RenewalBadge lead={r} />
+                      {r.reg_date && <div style={{ fontSize: 11, color: '#94A3B8', marginTop: 2 }}>Reg {fmtYmd(r.reg_date)} · {vehicleAge(r.reg_date).replace(' old', '')}</div>}
+                    </td>
+                    <td style={TD}>
+                      <StageSelect lead={r} toast={toast} />
+                      {isManager && <div style={{ fontSize: 11.5, marginTop: 4, color: r.assigned_to_name ? '#475569' : '#DC2626', ...CLAMP1 }}>{r.assigned_to_name || 'Unassigned'}</div>}
+                    </td>
+                    <td style={{ ...TD, fontSize: 12.5, color: '#475569', minWidth: 120 }}>
+                      <div>{r.last_disposition || <span style={{ color: '#94A3B8' }}>Not called</span>}</div>
+                      {r.last_called_at && <div style={{ fontSize: 11, color: '#94A3B8' }}>{fmtDT(r.last_called_at)}</div>}
+                      {r.follow_up_at && <div style={{ fontSize: 11.5, marginTop: 3, color: overdue ? '#DC2626' : '#B45309', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 3, whiteSpace: 'nowrap' }}><IconClock size={12} stroke={2} />{fmtDT(r.follow_up_at)}</div>}
+                    </td>
+                    <td style={{ ...TD, whiteSpace: 'nowrap', textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                        {r.mobile && <button onClick={() => call(r)} title="Call and log the outcome" style={BTN_CALL}><IconPhone size={15} stroke={1.9} />Call</button>}
+                        {r.mobile && <button onClick={() => call(r)} title="Call and log the outcome" style={{ ...BTN_CALL, padding: '7px 12px' }}><IconPhone size={15} stroke={1.9} />Call</button>}
                         <WhatsAppMenu lead={r} templates={templates} agentName={userName} />
                         <button onClick={() => setOpenLead(r)} title="View details" style={BTN_VIEW}><IconEye size={17} stroke={1.8} /></button>
                       </div>
