@@ -683,7 +683,12 @@ function AgentDashboard({ userId }) {
   agentStatusDropOpenRef.current = agentStatusDropOpen
   const [agentDateFrom,setAgentDateFrom]         = useState(()=>loadSavedFilters().agentDateFrom||'')
   const [agentDateTo,setAgentDateTo]             = useState(()=>loadSavedFilters().agentDateTo||'')
-  const [filterLoanAmount,setFilterLoanAmount]   = useState(()=>loadSavedFilters().filterLoanAmount||'')
+  // Loan amount range (Min/Max ₹), same as Admin's All Leads filter. Older sessions saved a
+  // "min-max" preset in filterLoanAmount, so that is read once as a fallback.
+  const [agentAmtMin,setAgentAmtMin]             = useState(()=>{ const f=loadSavedFilters(); if(f.agentAmtMin!=null) return f.agentAmtMin; const [mn]=(f.filterLoanAmount||'').split('-'); return mn&&mn!=='0'?mn:'' })
+  const [agentAmtMax,setAgentAmtMax]             = useState(()=>{ const f=loadSavedFilters(); if(f.agentAmtMax!=null) return f.agentAmtMax; const [,mx]=(f.filterLoanAmount||'').split('-'); return mx&&mx!=='99999999'?mx:'' })
+  const [agentAmtDropOpen,setAgentAmtDropOpen]   = useState(false)
+  const agentAmtDropRef                          = useRef(null)
   const [filterCity,setFilterCity]               = useState(()=>loadSavedFilters().filterCity||'')
 
   // Keep sessionStorage in sync whenever any filter changes, so the selection
@@ -692,16 +697,23 @@ function AgentDashboard({ userId }) {
   useEffect(()=>{
     try{
       sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify({
-        search, agentStatusSet, agentDateFrom, agentDateTo, filterLoanAmount, filterCity
+        search, agentStatusSet, agentDateFrom, agentDateTo, agentAmtMin, agentAmtMax, filterCity
       }))
     }catch{}
-  },[search, agentStatusSet, agentDateFrom, agentDateTo, filterLoanAmount, filterCity, userId])
+  },[search, agentStatusSet, agentDateFrom, agentDateTo, agentAmtMin, agentAmtMax, filterCity, userId])
+
+  // Close the Loan Amount range panel when clicking anywhere outside it
+  useEffect(()=>{
+    const onDown=e=>{ if(agentAmtDropRef.current&&!agentAmtDropRef.current.contains(e.target)) setAgentAmtDropOpen(false) }
+    if(agentAmtDropOpen){ document.addEventListener('mousedown',onDown); document.addEventListener('touchstart',onDown) }
+    return()=>{ document.removeEventListener('mousedown',onDown); document.removeEventListener('touchstart',onDown) }
+  },[agentAmtDropOpen])
 
   // A stage filter persists in sessionStorage across the whole session (see above),
   // so it can easily go stale and silently hide leads a fresh search would otherwise
   // find — with no obvious sign anything's filtered besides the small dropdown label.
   // Searching should always search across every stage, so any non-empty search term
-  // clears the stage filter. Doesn't touch agentDateFrom/agentDateTo/filterLoanAmount/
+  // clears the stage filter. Doesn't touch agentDateFrom/agentDateTo/agentAmtMin/agentAmtMax/
   // filterCity — only the stage filter is implicated in this "hidden results" trap.
   useEffect(()=>{ if(search) setAgentStatusSet([]) },[search])
 
@@ -2358,10 +2370,11 @@ function AgentDashboard({ userId }) {
     const md=(!fd&&!td)||inDateRange(l.created_at)||inDateRange(l.assigned_at)
     const mCity=!filterCity||l.city===filterCity
     const mLoan=(()=>{
-      if(!filterLoanAmount)return true
-      const [min,max]=filterLoanAmount.split('-').map(Number)
-      const amt=Number(l.loan_amount)||0
-      return amt>=min&&amt<=max
+      const min=agentAmtMin===''?NaN:Number(agentAmtMin)
+      const max=agentAmtMax===''?NaN:Number(agentAmtMax)
+      if(!Number.isFinite(min)&&!Number.isFinite(max))return true
+      const amt=Number(String(l.loan_amount||'').replace(/[^0-9.]/g,''))||0
+      return (!Number.isFinite(min)||amt>=min)&&(!Number.isFinite(max)||amt<=max)
     })()
     return ms&&mf&&md&&mCity&&mLoan
   })
@@ -4093,18 +4106,27 @@ function AgentDashboard({ userId }) {
                   </div>
                 )}
               </div>
-              <div style={{position:'relative',display:'inline-block'}}>
-                <select value={filterLoanAmount} onChange={e=>setFilterLoanAmount(e.target.value)}
-                  style={{...filterClayAmount,paddingRight:30,flexShrink:0}}>
-                  <option value="">All Amounts</option>
-                  <option value="0-100000">Up to ₹1 Lakh</option>
-                  <option value="100000-300000">₹1L - ₹3L</option>
-                  <option value="300000-500000">₹3L - ₹5L</option>
-                  <option value="500000-1000000">₹5L - ₹10L</option>
-                  <option value="1000000-2000000">₹10L - ₹20L</option>
-                  <option value="2000000-99999999">Above ₹20L</option>
-                </select>
-                <span style={{position:'absolute',right:10,top:'50%',transform:'translateY(-50%)',color:'#6b7280',fontSize:9,pointerEvents:'none',fontWeight:700}}>▼</span>
+              <div style={{position:'relative',display:'inline-block',flexShrink:0}} ref={agentAmtDropRef}>
+                {(()=>{ const fa=n=>{ const v=Number(n)||0; if(v>=10000000) return '₹'+(v/10000000).toFixed(v%10000000===0?0:1)+'Cr'; if(v>=100000) return '₹'+(v/100000).toFixed(v%100000===0?0:1)+'L'; return '₹'+v.toLocaleString('en-IN') }
+                  const label=agentAmtMin===''&&agentAmtMax===''?'All Amounts':agentAmtMin&&agentAmtMax?`${fa(agentAmtMin)}–${fa(agentAmtMax)}`:agentAmtMin?`${fa(agentAmtMin)}+`:`Up to ${fa(agentAmtMax)}`
+                  return(
+                    <button type='button' onClick={()=>setAgentAmtDropOpen(o=>!o)}
+                      style={{...filterClayAmount,whiteSpace:'nowrap',borderColor:(agentAmtDropOpen||agentAmtMin!==''||agentAmtMax!=='')?'#185FA5':undefined}}>
+                      {label} ▾
+                    </button>
+                  ) })()}
+                {agentAmtDropOpen&&(
+                  <div style={{position:'absolute',top:'110%',left:0,zIndex:50,background:bg1,border:'1px solid '+bdr,borderRadius:8,boxShadow:'0 8px 24px rgba(0,0,0,0.12)',padding:8,minWidth:200}}>
+                    <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:6}}>
+                      <span style={{fontSize:11,color:'#94A3B8'}}>Loan Amount Range</span>
+                      <span onClick={()=>{setAgentAmtMin('');setAgentAmtMax('')}} style={{fontSize:12,color:'#185FA5',cursor:'pointer',fontWeight:600}}>Clear</span>
+                    </div>
+                    <div style={{display:'flex',gap:6}}>
+                      <input autoFocus type='number' inputMode='numeric' className='form-input' style={{width:90,fontSize:13}} placeholder='Min ₹' value={agentAmtMin} onChange={e=>setAgentAmtMin(e.target.value)}/>
+                      <input type='number' inputMode='numeric' className='form-input' style={{width:90,fontSize:13}} placeholder='Max ₹' value={agentAmtMax} onChange={e=>setAgentAmtMax(e.target.value)}/>
+                    </div>
+                  </div>
+                )}
               </div>
               <div style={{position:'relative',display:'inline-block'}}>
                 <select value={filterCity} onChange={e=>setFilterCity(e.target.value)}
