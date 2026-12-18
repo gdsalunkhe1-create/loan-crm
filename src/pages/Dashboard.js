@@ -7046,8 +7046,8 @@ export default function Dashboard({ session }) {
                 <div style={{background:'#F0FDF4',border:'1px solid #BBF7D0',borderRadius:8,padding:'10px 14px',marginBottom:10,display:'flex',alignItems:'flex-start',gap:12,fontSize:12.5,color:'#166534'}}>
                   <div style={{flex:1,lineHeight:1.6}}>
                     <div style={{fontWeight:700}}>{lastReassign.type==='mirror'?'Mirrored':'↩ Reassigned'} {lastReassign.count} lead{lastReassign.count===1?'':'s'} {'→'} <span style={{color:'#14532D'}}>{lastReassign.toName}</span>{lastReassign.skipped?<span style={{color:'#B45309',fontWeight:600}}>{' · '}{lastReassign.skipped} skipped (already with {lastReassign.toName})</span>:null}</div>
-                    {lastReassign.from.length>0&&<div>From: {lastReassign.from.map(([n,c])=><span key={n} style={{display:'inline-block',background:'white',border:'1px solid #BBF7D0',borderRadius:12,padding:'0 8px',marginRight:6,fontWeight:600}}>{n} ({c})</span>)}</div>}
-                    <div style={{fontSize:11,color:'#4D7C0F'}}>By {lastReassign.by}{' · '}{lastReassign.at.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:IST_TZ})}</div>
+                    {(lastReassign.from||[]).length>0&&<div>From: {(lastReassign.from||[]).map(([n,c])=><span key={n} style={{display:'inline-block',background:'white',border:'1px solid #BBF7D0',borderRadius:12,padding:'0 8px',marginRight:6,fontWeight:600}}>{n} ({c})</span>)}</div>}
+                    <div style={{fontSize:11,color:'#4D7C0F'}}>By {lastReassign.by}{' · '}{(lastReassign.at?new Date(lastReassign.at):null)?.toLocaleTimeString?.('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:IST_TZ})||''}</div>
                   </div>
                   <button onClick={()=>setLastReassign(null)} title='Dismiss' style={{background:'none',border:'none',color:'#166534',fontSize:16,cursor:'pointer',lineHeight:1}}>{'×'}</button>
                 </div>
