@@ -26,3 +26,5 @@ yarn-error.log*
 
 # supabase cli local state
 supabase/.temp/
+
+test-statements/

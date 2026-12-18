@@ -19,7 +19,7 @@
 // Uses exceljs (not xlsx/SheetJS) so real cell colors, fonts and borders
 // can be written, not just number formats.
 import ExcelJS from 'exceljs';
-import { rebuildAnalysis } from './bankBehaviour';
+import { rebuildAnalysis, isStatementDescending } from './bankBehaviour';
 
 const inr = n => Number(n) || 0;
 const round2 = n => Math.round(n * 100) / 100;
@@ -530,8 +530,11 @@ export function buildBsaWorkbook(result, cibilData) {
 // Results saved to a lead before the 2026-12 enhancement lack the new
 // sections. They still carry the parsed transactions, so re-run the
 // analysis on them (no PDF needed) rather than exporting half-empty sheets.
+// Results saved before the 2026-12 order fix from newest-first statements
+// (HSBC) carry shifted amounts - rebuild those too (balances are intact).
 export function upgradeStoredResult(result) {
-  if (!result || result.analyst_assessment || !Array.isArray(result.transactions) || !result.transactions.length) return result;
+  if (!result || !Array.isArray(result.transactions) || !result.transactions.length) return result;
+  if (result.analyst_assessment && !isStatementDescending(result.transactions)) return result;
   try { return rebuildAnalysis(result, {}); } catch (e) { return result; }
 }
 
